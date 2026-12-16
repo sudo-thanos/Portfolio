@@ -8,7 +8,7 @@ type Theme = "light" | "dark";
 
 /**
  * Light/dark switch. The inline script in the root layout sets
- * <html data-theme> before first paint (saved choice, else the system's), so
+ * <html data-theme> before first paint (dark, unless light was picked), so
  * this only reads it after mount and writes the new choice back. Both icons
  * are rendered and CSS shows the right one, so server and client markup match.
  *

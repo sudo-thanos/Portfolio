@@ -78,18 +78,16 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
     // The paper colour of each theme as hex: browser chrome cannot read CSS
     // variables. Light oklch(97.2% 0.006 215), dark oklch(17% 0.025 245).
-    themeColor: [
-        { media: "(prefers-color-scheme: light)", color: "#f1f7f8" },
-        { media: "(prefers-color-scheme: dark)", color: "#06101a" },
-    ],
-    colorScheme: "light dark",
+    // Dark is the default theme, so the browser bar matches it.
+    themeColor: "#06101a",
+    colorScheme: "dark light",
 };
 
-// Runs before first paint: the saved theme, else the system's, so a dark-mode
-// visitor never sees a light flash. Also marks scripting as on ("js"), which
-// lets CSS hide what it is about to animate: with scripting off every guide
-// is simply drawn.
-const themeScript = `(function(){var d=document.documentElement;d.classList.add('js');try{var t=localStorage.getItem('theme');if(t!=='light'&&t!=='dark'){t=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}d.dataset.theme=t}catch(e){d.dataset.theme='light'}})()`;
+// Runs before first paint. Dark is the default (the server sends
+// data-theme="dark"); only a visitor who picked light with the toggle gets
+// light, so nobody sees a flash. Also marks scripting as on ("js"), which
+// lets CSS hide what it is about to animate.
+const themeScript = `(function(){var d=document.documentElement;d.classList.add('js');try{if(localStorage.getItem('theme')==='light')d.dataset.theme='light'}catch(e){}})()`;
 
 export default function RootLayout({
     children,
@@ -100,7 +98,9 @@ export default function RootLayout({
         <html
             lang="en"
             className={`${hedvig.variable} ${geist.variable}`}
-            // The inline script below sets data-theme and "js" before hydration.
+            data-theme="dark"
+            // The inline script below can switch data-theme and adds "js"
+            // before hydration.
             suppressHydrationWarning
         >
             <head>
