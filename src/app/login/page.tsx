@@ -3,6 +3,8 @@
 import { useAuth } from "@/context/auth-context";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import Link from "next/link";
+import Logo from "@/components/Logo";
 
 export default function LoginPage() {
     const { login, isAuthenticated } = useAuth();
@@ -23,8 +25,6 @@ export default function LoginPage() {
         setError("");
         setIsLoading(true);
 
-        console.log("Autenticating");
-
         try {
             await login(email, password);
             // router.push("/dashboard");
@@ -37,54 +37,56 @@ export default function LoginPage() {
     };
 
     return (
-        <section className="w-full flex items-center justify-center min-h-screen">
-            <div className="w-[90%] mx-auto max-w-md">
-                <div className="mb-8">
-                    <h1 className="text-3xl font-bold mb-2">Login</h1>
-                    <p className="text-gray-400">
-                        Enter your credentials to access the dashboard
-                    </p>
-                </div>
+        <main id="main" className="signin">
+            <div className="signin__card">
+                <Link href="/" className="signin__mark" aria-label="Daniel Udechukwu, home">
+                    <Logo />
+                </Link>
 
-                <form onSubmit={handleSubmit} className="space-y-4">
+                <h1>Sign in</h1>
+                <p className="signin__lead">
+                    Enter your credentials to access the dashboard.
+                </p>
+
+                <form onSubmit={handleSubmit} className="form" noValidate={false}>
                     {error && (
-                        <div className="p-3 bg-red-500/20 text-red-400 rounded border border-red-500/30">
-                            {error}
+                        <div className="alert alert--error" role="alert">
+                            <p>
+                                <strong>{error}.</strong> Check the email and
+                                password and try again.
+                            </p>
                         </div>
                     )}
 
-                    <div>
-                        <label
-                            htmlFor="email"
-                            className="block text-sm font-medium mb-2"
-                        >
+                    <div className="field">
+                        <label htmlFor="email" className="field__label">
                             Email
                         </label>
                         <input
-                            id="text"
+                            id="email"
                             type="email"
+                            autoComplete="username"
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
-                            className="w-full px-4 py-2 bg-[#0F0D2A] border border-[#E8B84B] rounded text-white placeholder-[#6B6890] focus:outline-none focus:border-accent"
+                            className="input"
                             placeholder="yourmail@mail.com"
+                            aria-invalid={error ? true : undefined}
                             required
                         />
                     </div>
 
-                    <div>
-                        <label
-                            htmlFor="password"
-                            className="block text-sm font-medium mb-2"
-                        >
+                    <div className="field">
+                        <label htmlFor="password" className="field__label">
                             Password
                         </label>
                         <input
                             id="password"
                             type="password"
+                            autoComplete="current-password"
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
-                            className="w-full px-4 py-2 bg-[#0F0D2A] border border-[#E8B84B] rounded text-white placeholder-[#6B6890] focus:outline-none focus:border-accent"
-                            placeholder="••••••••"
+                            className="input"
+                            aria-invalid={error ? true : undefined}
                             required
                         />
                     </div>
@@ -92,12 +94,24 @@ export default function LoginPage() {
                     <button
                         type="submit"
                         disabled={isLoading}
-                        className="w-full px-4 py-2 bg-[#E8394D] cursor-pointer text-white font-bold rounded hover:bg-accent/90 disabled:opacity-50 transition"
+                        aria-busy={isLoading}
+                        className="btn btn--primary btn--block"
                     >
-                        {isLoading ? "Logging in..." : "Login"}
+                        {isLoading ? (
+                            <>
+                                <span className="spinner" aria-hidden="true" />
+                                Signing in
+                            </>
+                        ) : (
+                            "Sign in"
+                        )}
                     </button>
                 </form>
+
+                <Link href="/" className="link signin__back">
+                    Back to the site
+                </Link>
             </div>
-        </section>
+        </main>
     );
 }

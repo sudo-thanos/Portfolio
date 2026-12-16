@@ -32,37 +32,22 @@ export default function ProjectSection({
 
     return (
         <section aria-labelledby={headingId}>
-            <div className="mb-8">
-                <div className="flex items-baseline gap-3">
-                    <h2
-                        id={headingId}
-                        className={
-                            inPanel
-                                ? "sr-only"
-                                : "text-xl sm:text-2xl font-bold tracking-tight"
-                        }
-                    >
-                        {heading}
-                    </h2>
-                    {!inPanel && (
-                        <span className="text-[11px] tracking-widest uppercase text-[#E8B84B]/50 tabular-nums">
-                            {projects.length}
-                        </span>
-                    )}
-                </div>
-                <p
-                    className={`text-sm text-white/40 max-w-xl leading-relaxed ${
-                        inPanel ? "" : "mt-2"
-                    }`}
+            <div className="projects__blurb">
+                <h2
+                    id={headingId}
+                    className={inPanel ? "visually-hidden" : undefined}
+                    style={inPanel ? undefined : { marginBottom: "var(--space-md)" }}
                 >
-                    {blurb}
-                </p>
+                    {heading}
+                    {!inPanel && <span className="visually-hidden">, {projects.length}</span>}
+                </h2>
+                <p className="lead">{blurb}</p>
             </div>
 
             <ProjectsCarousel projects={projects} />
 
-            {/* Desktop Grid — 2 cols, generous gap */}
-            <div className="hidden md:grid grid-cols-2 gap-6 lg:gap-8">
+            {/* Desktop grid: two columns, the screenshots large */}
+            <div className="projects__grid">
                 {projects.map((project) => (
                     <ProjectCard key={project.id} project={project} />
                 ))}

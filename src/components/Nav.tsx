@@ -1,7 +1,10 @@
 "use client";
-import Image from "next/image";
 import Link from "next/link";
-import { useState } from "react";
+import Logo from "@/components/Logo";
+import ThemeToggle from "@/components/ThemeToggle";
+import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+import { Menu, X } from "lucide-react";
 
 interface NavTypes {
     id: number;
@@ -9,10 +12,30 @@ interface NavTypes {
     path: string;
 }
 
+const socialItems = [
+    { id: "github", label: "GitHub", href: "https://github.com/sudo-thanos" },
+    {
+        id: "linkedin",
+        label: "LinkedIn",
+        href: "https://www.linkedin.com/in/udechukwudc/",
+    },
+];
+
+/**
+ * Edge-aligned bar: the wordmark at one edge, the destinations at the other.
+ * Under 52rem the wordmark becomes the monogram and the links move into a
+ * sheet, using the same open/close state the old menu had.
+ */
 export default function Navigation() {
     const [isMenuOpen, setIsMenuOpen] = useState(false);
+    const pathname = usePathname();
 
     const navItems: NavTypes[] = [
+        {
+            id: 3,
+            navItem: "Projects",
+            path: "/projects",
+        },
         {
             id: 1,
             navItem: "Resume",
@@ -22,11 +45,6 @@ export default function Navigation() {
             id: 2,
             navItem: "Contact",
             path: "/contact",
-        },
-        {
-            id: 3,
-            navItem: "Projects",
-            path: "/projects",
         },
     ];
 
@@ -38,138 +56,139 @@ export default function Navigation() {
         setIsMenuOpen(false);
     };
 
+    // Escape closes the sheet, as it would any dialog.
+    useEffect(() => {
+        if (!isMenuOpen) return;
+        const onKey = (event: KeyboardEvent) => {
+            if (event.key === "Escape") setIsMenuOpen(false);
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [isMenuOpen]);
+
+    const isCurrent = (path: string) =>
+        pathname === path || pathname.startsWith(`${path}/`);
+
     return (
-        <>
-            <nav className="w-[90%] uppercase mx-auto py-4 items-center flex justify-between relative">
-                <Link
-                    href="/"
-                    className="font-bold text-[2.5rem] lg:text-[3rem]  flex gap-2"
-                >
-                    {/* eslint-disable-next-line */}
-                    <span className="text-accent">//</span>
-                    <p className="mt-1">DU</p>
+        <header className="nav proof">
+            <nav aria-label="Main" className="container nav__bar">
+                <Link href="/" className="nav__home" aria-label="Daniel Udechukwu, home">
+                    <Logo variant="animated" className="nav__mark" />
                 </Link>
 
                 {/* Desktop Navigation */}
-                <div className="hidden md:flex items-center gap-8">
-                    {navItems.map((items) => {
-                        const { id, navItem, path } = items;
-                        return (
-                            <Link key={id} href={path}>
-                                <p className="font-bold cursor-pointer hover:text-accent transition-colors">
-                                    {navItem}
-                                </p>
+                <div className="nav__links">
+                    <div className="nav__group">
+                        {navItems.map(({ id, navItem, path }) => (
+                            <Link
+                                key={id}
+                                href={path}
+                                className="nav__link"
+                                aria-current={isCurrent(path) ? "page" : undefined}
+                            >
+                                {navItem}
                             </Link>
-                        );
-                    })}
-                    <section className="flex items-center gap-6">
-                        <Link href="https://github.com/sudo-thanos">
-                            <Image
-                                src="/icons/github.svg"
-                                width={32}
-                                height={32}
-                                alt="Social Icon"
-                                className="w-6 cursor-pointer hover:opacity-70 transition-opacity"
-                            />
+                        ))}
+                    </div>
+                    <div className="nav__group">
+                        <Link
+                            href="https://github.com/sudo-thanos"
+                            className="nav__link nav__link--quiet"
+                            rel="noopener noreferrer me"
+                        >
+                            GitHub
                         </Link>
-                        <Link href="https://www.linkedin.com/in/udechukwudc/">
-                            <Image
-                                src="/icons/linkedin.svg"
-                                width={32}
-                                height={32}
-                                alt="Social Icon"
-                                className="w-6 cursor-pointer hover:opacity-70 transition-opacity"
-                            />
+                        <Link
+                            href="https://www.linkedin.com/in/udechukwudc/"
+                            className="nav__link nav__link--quiet"
+                            rel="noopener noreferrer me"
+                        >
+                            LinkedIn
                         </Link>
-                    </section>
+                    </div>
                 </div>
 
-                {/* Hamburger Menu Button */}
+                <ThemeToggle className="nav__theme" />
+
                 <button
-                    className="md:hidden flex flex-col justify-center items-center w-8 h-8 cursor-pointer"
+                    type="button"
+                    className="nav__toggle btn btn--small"
                     onClick={toggleMenu}
                     aria-label="Toggle menu"
+                    aria-expanded={isMenuOpen}
+                    aria-controls="nav-sheet"
                 >
-                    <div
-                        className={`w-6 h-0.5 bg-current transition-all duration-300 ${
-                            isMenuOpen ? "rotate-45 translate-y-1.5" : ""
-                        }`}
-                    />
-                    <div
-                        className={`w-6 h-0.5 bg-current transition-all duration-300 mt-1 ${
-                            isMenuOpen ? "opacity-0" : ""
-                        }`}
-                    />
-                    <div
-                        className={`w-6 h-0.5 bg-current transition-all duration-300 mt-1 ${
-                            isMenuOpen ? "-rotate-45 -translate-y-1.5" : ""
-                        }`}
-                    />
+                    <Menu size={16} aria-hidden="true" />
+                    Menu
                 </button>
             </nav>
 
             {/* Mobile Menu Overlay */}
             <div
-                className={`md:hidden fixed inset-0 bg-black/50 z-40 transition-opacity duration-300 ${
-                    isMenuOpen ? "opacity-100" : "opacity-0 pointer-events-none"
-                }`}
+                className="nav__scrim"
+                data-open={isMenuOpen}
                 onClick={closeMenu}
+                aria-hidden="true"
             />
 
             {/* Mobile Menu */}
             <div
-                className={`md:hidden fixed top-0 right-0 h-full w-64 bg-[#06031b] shadow-lg z-50 transform transition-transform duration-300 ${
-                    isMenuOpen ? "translate-x-0" : "translate-x-full"
-                }`}
+                id="nav-sheet"
+                className="nav__sheet"
+                data-open={isMenuOpen}
+                role="dialog"
+                aria-modal="true"
+                aria-label="Menu"
             >
-                <div className="p-6">
-                    {/* Close Button */}
+                <div className="sheet__head">
+                    <Logo className="sheet__mark" />
                     <button
-                        className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center"
+                        type="button"
+                        className="icon-btn"
                         onClick={closeMenu}
                         aria-label="Close menu"
                     >
-                        <div className="w-6 h-0.5 bg-current rotate-45 absolute" />
-                        <div className="w-6 h-0.5 bg-current -rotate-45 absolute" />
+                        <X size={20} aria-hidden="true" />
                     </button>
+                </div>
 
-                    {/* Mobile Navigation Items */}
-                    <div className="mt-12 flex flex-col gap-6">
-                        {navItems.map((items) => {
-                            const { id, navItem, path } = items;
-                            return (
-                                <Link key={id} href={path} onClick={closeMenu}>
-                                    <p className="font-bold cursor-pointer text-lg hover:text-accent transition-colors py-2">
-                                        {navItem}
-                                    </p>
-                                </Link>
-                            );
-                        })}
+                {/* Mobile Navigation Items */}
+                <div className="sheet__links">
+                    <Link
+                        href="/"
+                        onClick={closeMenu}
+                        className="sheet__link"
+                        aria-current={pathname === "/" ? "page" : undefined}
+                    >
+                        Home
+                    </Link>
+                    {navItems.map(({ id, navItem, path }) => (
+                        <Link
+                            key={id}
+                            href={path}
+                            onClick={closeMenu}
+                            className="sheet__link"
+                            aria-current={isCurrent(path) ? "page" : undefined}
+                        >
+                            {navItem}
+                        </Link>
+                    ))}
+                </div>
 
-                        {/* Mobile Social Icons */}
-                        <section className="flex items-center gap-6 mt-6 pt-6 border-t border-gray-200 dark:border-gray-700">
-                            <Link href="https://github.com/sudo-thanos">
-                                <Image
-                                    src="/icons/github.svg"
-                                    width={32}
-                                    height={32}
-                                    alt="Social Icon"
-                                    className="w-6 cursor-pointer hover:opacity-70 transition-opacity"
-                                />
-                            </Link>
-                            <Link href="https://www.linkedin.com/in/udechukwudc/">
-                                <Image
-                                    src="/icons/linkedin.svg"
-                                    width={32}
-                                    height={32}
-                                    alt="Social Icon"
-                                    className="w-6 cursor-pointer hover:opacity-70 transition-opacity"
-                                />
-                            </Link>
-                        </section>
-                    </div>
+                {/* Mobile Social Links */}
+                <div className="sheet__social">
+                    {socialItems.map(({ id, label, href }) => (
+                        <Link
+                            key={id}
+                            href={href}
+                            className="link"
+                            rel="noopener noreferrer me"
+                        >
+                            {label}
+                        </Link>
+                    ))}
                 </div>
             </div>
-        </>
+        </header>
     );
 }

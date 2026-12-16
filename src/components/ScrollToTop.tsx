@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ArrowUp } from "lucide-react";
 
 /** How far down the page the button appears, in pixels. */
 const THRESHOLD = 600;
@@ -47,27 +48,10 @@ export default function ScrollToTop() {
             // the tab order while it is off-screen.
             aria-hidden={!visible}
             tabIndex={visible ? 0 : -1}
-            className={`fixed bottom-6 right-6 z-40 flex h-11 w-11 items-center justify-center border border-[#E8B84B]/25 bg-[#0F0D2A]/90 text-[#E8B84B] backdrop-blur-sm transition-all duration-300 hover:border-[#E8B84B]/60 hover:bg-[#E8B84B]/10 cursor-pointer ${
-                visible
-                    ? "opacity-100 translate-y-0"
-                    : "pointer-events-none opacity-0 translate-y-3"
-            }`}
+            data-visible={visible}
+            className="to-top icon-btn"
         >
-            <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                aria-hidden="true"
-            >
-                <path
-                    d="M12 19V5M12 5L5 12M12 5L19 12"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                />
-            </svg>
+            <ArrowUp size={20} aria-hidden="true" />
         </button>
     );
 }

@@ -1,12 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
     Menu,
-    GalleryVerticalEnd,
-    Layout as LayoutIcon,
+    X,
     Search,
     House,
     LogOut,
@@ -16,22 +15,18 @@ import {
     Terminal,
     Rss,
     Activity,
+    ExternalLink,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
 import { useAuth } from "@/context/auth-context";
+import Logo from "@/components/Logo";
+import ThemeToggle from "@/components/ThemeToggle";
 
 interface DashboardLayoutProps {
     children: React.ReactNode;
 }
 
 const navItems = [
-    {
-        icon: House,
-        label: "Overview",
-        href: "/dashboard",
-        disabled: false,
-    },
+    { icon: House, label: "Overview", href: "/dashboard", disabled: false },
     {
         icon: Activity,
         label: "Analytics",
@@ -46,7 +41,7 @@ const navItems = [
     },
     {
         icon: FolderClock,
-        label: "Work History",
+        label: "Work history",
         href: "/dashboard/work-history",
         disabled: false,
     },
@@ -58,158 +53,151 @@ const navItems = [
     },
     {
         icon: Terminal,
-        label: "Technical Skills",
+        label: "Technical skills",
         href: "/dashboard/technical-skills",
         disabled: false,
     },
     {
         icon: Rss,
-        label: "Social Links",
+        label: "Social links",
         href: "/dashboard/social-links",
         disabled: false,
     },
-    { icon: Search, label: "SEO Settings", href: "#", disabled: true },
+    { icon: Search, label: "SEO settings", href: "#", disabled: true },
 ];
 
 export function DashboardLayout({ children }: DashboardLayoutProps) {
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const pathname = usePathname();
-    const { logout } = useAuth();
-    // const router = useRouter();
+    const { logout, user } = useAuth();
+
+    // Escape closes the sidebar sheet on small screens.
+    useEffect(() => {
+        if (!sidebarOpen) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === "Escape") setSidebarOpen(false);
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [sidebarOpen]);
+
+    const current =
+        navItems.find((item) => item.href === pathname)?.label || "Dashboard";
+    const initials = (user?.email ?? "Admin").slice(0, 2).toUpperCase();
 
     return (
-        <div className="min-h-screen bg-background">
-            {/* Mobile sidebar backdrop */}
+        <div className="app">
             {sidebarOpen && (
-                <div
-                    className={cn(
-                        "fixed inset-0 z-40 bg-black/50 lg:hidden transition-opacity duration-300",
-                        sidebarOpen
-                            ? "opacity-100 pointer-events-auto"
-                            : "opacity-0 pointer-events-none",
-                    )}
+                <button
+                    type="button"
+                    className="app__scrim"
+                    aria-label="Close menu"
                     onClick={() => setSidebarOpen(false)}
                 />
             )}
 
-            {/* Sidebar */}
             <aside
-                className={cn(
-                    "fixed left-0 top-0 z-50 h-full w-64 border-r border-[#E8B84B]/20 bg-[#0A0820] transition-transform duration-300 lg:translate-x-0",
-                    sidebarOpen ? "translate-x-0" : "-translate-x-full",
-                )}
+                id="app-side"
+                className="app__side"
+                data-open={sidebarOpen}
+                aria-label="Dashboard"
             >
-                <div className="flex h-full flex-col">
-                    <Link href="" className="px-3 h-16">
-                        <p className="text-[2.5rem] lg:text-[2.5rem] font-bold flex gap-2s">
-                            {/* eslint-disable-next-line */}
-                            <span className="text-accent">//</span>DU
-                        </p>
+                <div className="app__brandbar">
+                    <Link href="/dashboard" className="app__brand" aria-label="Dashboard overview">
+                        <Logo />
                     </Link>
+                    <button
+                        type="button"
+                        className="icon-btn icon-btn--xs icon-btn--quiet app__close"
+                        aria-label="Close menu"
+                        onClick={() => setSidebarOpen(false)}
+                    >
+                        <X aria-hidden="true" />
+                    </button>
+                </div>
 
-                    {/* Navigation */}
-                    <nav className="flex-1 space-y-1 border-t border-[#f59e0b]/60 px-3 py-4 lg:py-8  overflow-y-auto ">
-                        {/* Shared Navigation */}
-                        <div className="space-y-1">
-                            {navItems.map((item, i) => {
-                                const Icon = item.icon;
-                                const isActive = pathname === item.href;
+                <nav className="app__nav" aria-label="Dashboard sections">
+                    {navItems.map((item) => {
+                        const Icon = item.icon;
+                        const isActive = pathname === item.href;
 
-                                if (item.disabled) {
-                                    return (
-                                        <span
-                                            key={i}
-                                            className="flex items-center gap-3 px-3 py-2.5 text-[11px] tracking-widest uppercase font-medium border border-transparent text-white/15 cursor-not-allowed"
-                                        >
-                                            <Icon className="h-4 w-4 shrink-0 text-white/10" />
-                                            {item.label}
-                                            <span className="ml-auto text-[9px] tracking-widest uppercase text-white/15 border border-white/10 px-1.5 py-0.5">
-                                                Soon
-                                            </span>
-                                        </span>
-                                    );
-                                }
+                        if (item.disabled) {
+                            return (
+                                <span
+                                    key={item.label}
+                                    className="app__navlink"
+                                    aria-disabled="true"
+                                >
+                                    <Icon aria-hidden="true" />
+                                    {item.label}
+                                    <span className="app__soon">Soon</span>
+                                </span>
+                            );
+                        }
 
-                                return (
-                                    <Link
-                                        key={i}
-                                        href={item.href}
-                                        onClick={() => setSidebarOpen(false)}
-                                        className={cn(
-                                            "flex items-center gap-3 px-3 py-2.5 text-[11px] tracking-widest uppercase font-medium transition-all duration-200 cursor-pointer border",
-                                            isActive
-                                                ? "bg-[#E8B84B]/10 border-[#E8B84B]/30 text-[#E8B84B]"
-                                                : "border-transparent text-white/35 hover:bg-[#E8B84B]/5 hover:border-[#E8B84B]/15 hover:text-white/70",
-                                        )}
-                                    >
-                                        <Icon
-                                            className={cn(
-                                                "h-4 w-4 shrink-0",
-                                                isActive
-                                                    ? "text-[#E8B84B]"
-                                                    : "text-white/25",
-                                            )}
-                                        />
-                                        {item.label}
-                                    </Link>
-                                );
-                            })}
-                        </div>
-                    </nav>
+                        return (
+                            <Link
+                                key={item.label}
+                                href={item.href}
+                                onClick={() => setSidebarOpen(false)}
+                                className="app__navlink"
+                                aria-current={isActive ? "page" : undefined}
+                            >
+                                <Icon aria-hidden="true" />
+                                {item.label}
+                            </Link>
+                        );
+                    })}
+                </nav>
 
-                    {/* Footer */}
-                    <div className="border-t border-[#f59e0b]/60 p-4">
-                        <button
-                            onClick={logout}
-                            className="w-full flex items-center gap-3 rounded-lg bg-muted/50 px-3 py-2 hover:bg-muted transition-colors cursor-pointer font-bold text-[#f59e0b]"
-                        >
-                            <LogOut className="h-4 w-4 mt-[0.9] text-muted-foreground" />
-                            Logout
-                        </button>
-                    </div>
+                <div className="app__side-foot">
+                    <Link href="/" className="app__navlink" target="_blank">
+                        <ExternalLink aria-hidden="true" />
+                        View the site
+                    </Link>
+                    <button
+                        type="button"
+                        onClick={logout}
+                        className="app__navlink"
+                    >
+                        <LogOut aria-hidden="true" />
+                        Log out
+                    </button>
                 </div>
             </aside>
 
-            {/* Main Content */}
-            <div className="lg:pl-64">
-                {/* Header */}
-                <header className="sticky top-0 z-30 border-b border-[#f59e0b]/60 bg-background/95 backdrop-blur supports-backdrop-filter:bg-background/60">
-                    <div className="flex h-16 items-center justify-between px-4 lg:px-8">
-                        <div className="flex items-center gap-2 lg:gap-0">
-                            <Button
-                                variant="ghost"
-                                size="icon"
-                                className="lg:hidden"
-                                onClick={() => setSidebarOpen(true)}
-                            >
-                                <Menu className="h-5 w-5" />
-                            </Button>
+            <div className="app__main">
+                <header className="app__bar">
+                    <button
+                        type="button"
+                        className="icon-btn app__toggle"
+                        onClick={() => setSidebarOpen(true)}
+                        aria-label="Open menu"
+                        aria-expanded={sidebarOpen}
+                        aria-controls="app-side"
+                    >
+                        <Menu aria-hidden="true" size={18} />
+                    </button>
 
-                            <p className="lg:text-2xl text-lg font-bold">
-                                {navItems.find((item) => item.href === pathname)
-                                    ?.label || "Dashboard"}
-                            </p>
-                        </div>
+                    <p className="app__crumb">
+                        Dashboard / <strong>{current}</strong>
+                    </p>
 
-                        <button className="w-fit flex items-center gap-3 px-3 py-2">
-                            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-primary-foreground text-sm font-semibold">
-                                AD
-                            </div>
-                            <div className="flex-1 overflow-hidden text-left">
-                                <p className="truncate text-sm font-medium">
-                                    Admin
-                                </p>
-                                <p className="truncate text-xs text-muted-foreground">
-                                    Thanos
-                                </p>
-                            </div>
-                            {/* <ChevronDown className="h-4 w-4 text-muted-foreground" /> */}
-                        </button>
+                    <ThemeToggle />
+
+                    <div className="app__user">
+                        <span className="app__user-name">
+                            {user?.email ?? "Admin"}
+                        </span>
+                        <span className="app__avatar" aria-hidden="true">
+                            {initials}
+                        </span>
                     </div>
                 </header>
 
-                {/* Page Content */}
-                <main className="p-4 lg:p-8">{children}</main>
+                <main id="main" className="app__content" tabIndex={-1}>
+                    {children}
+                </main>
             </div>
         </div>
     );

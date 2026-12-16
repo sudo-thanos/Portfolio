@@ -17,7 +17,7 @@ export const siteConfig = {
         country: "Nigeria",
         countryCode: "NG",
     },
-    ogImage: "/opengraph-image",
+    ogImage: "/brand/og-image.png",
 } as const;
 
 /**
@@ -27,7 +27,7 @@ export const siteConfig = {
  */
 export const ogImages = [
     {
-        url: "/opengraph-image",
+        url: "/brand/og-image.png",
         width: 1200,
         height: 630,
         alt: `${siteConfig.name} — ${siteConfig.jobTitle}`,

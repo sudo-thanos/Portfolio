@@ -66,7 +66,7 @@ export default function ProjectsTabs({
             <div
                 role="tablist"
                 aria-label="Project type"
-                className="inline-flex gap-1 border border-[#E8B84B]/15 p-1 mb-8"
+                className="tabs"
             >
                 {tabs.map((tab, index) => {
                     const selected = tab.id === activeId;
@@ -84,20 +84,10 @@ export default function ProjectsTabs({
                             tabIndex={selected ? 0 : -1}
                             onClick={() => setActiveId(tab.id)}
                             onKeyDown={(event) => onKeyDown(event, index)}
-                            className={`flex items-baseline gap-2 px-4 sm:px-6 py-2.5 text-[11px] tracking-widest uppercase transition-colors cursor-pointer ${
-                                selected
-                                    ? "bg-[#E8B84B]/10 text-[#E8B84B]"
-                                    : "text-white/35 hover:text-white/70"
-                            }`}
+                            className="tab"
                         >
                             {tab.label}
-                            <span
-                                className={`text-[10px] tabular-nums ${
-                                    selected ? "text-[#E8B84B]/60" : "text-white/20"
-                                }`}
-                            >
-                                {tab.count}
-                            </span>
+                            <span className="tab__count">{tab.count}</span>
                         </button>
                     );
                 })}

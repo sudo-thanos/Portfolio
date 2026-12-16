@@ -1,5 +1,7 @@
 "use client";
 
+import { X } from "lucide-react";
+
 /**
  * Dashboard error banner.
  *
@@ -17,23 +19,17 @@ export default function DashboardError({
     if (!message) return null;
 
     return (
-        <div
-            role="alert"
-            className="mb-5 flex items-start gap-3 border border-[#E8394D]/35 bg-[#E8394D]/10 px-4 py-3"
-        >
-            <span aria-hidden="true" className="text-[#E8394D] leading-5">
-                !
-            </span>
-            <p className="flex-1 text-[12px] leading-relaxed text-[#E8394D]">
-                {message}
+        <div role="alert" className="alert alert--error">
+            <p>
+                <strong>Something went wrong.</strong> {message}
             </p>
             <button
                 type="button"
                 onClick={onDismiss}
                 aria-label="Dismiss error"
-                className="shrink-0 text-[#E8394D]/60 hover:text-[#E8394D] text-lg leading-none transition-colors cursor-pointer"
+                className="icon-btn icon-btn--xs icon-btn--quiet"
             >
-                ×
+                <X aria-hidden="true" />
             </button>
         </div>
     );

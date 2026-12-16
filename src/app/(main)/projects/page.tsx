@@ -8,7 +8,6 @@
  */
 
 import type { Metadata } from "next";
-import { SquigglyLine } from "@/components/SquigglyLine";
 import ProjectSection from "@/components/ProjectSection";
 import ProjectsTabs from "@/components/ProjectsTabs";
 import { BreadcrumbJsonLd, ProjectsJsonLd } from "@/components/JsonLd";
@@ -21,7 +20,7 @@ export const revalidate = 300;
 export const metadata: Metadata = {
     title: "Projects",
     description:
-        "Client and personal projects by Daniel Udechukwu — web applications built with React, Next.js, TypeScript and modern web tooling.",
+        "Client and personal projects by Daniel Udechukwu: web applications built with React, Next.js, TypeScript and modern web tooling.",
     alternates: { canonical: "/projects" },
     openGraph: {
         title: "Projects — Daniel Udechukwu",
@@ -44,7 +43,7 @@ export default async function Projects() {
     const all = sections.flatMap(({ projects }) => projects);
 
     return (
-        <section className="w-full text-white max-w-6xl mt-16 md:mt-24 pb-16 md:pb-24 mx-auto px-4 sm:px-6 md:px-8">
+        <>
             <ProjectsJsonLd projects={all} />
             <BreadcrumbJsonLd
                 items={[
@@ -53,21 +52,26 @@ export default async function Projects() {
                 ]}
             />
 
-            {/* Header */}
-            <div className="border-b border-[#E8B84B]/10 pb-8 mb-12">
-                <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight leading-tight">
-                    My Projects
-                </h1>
-                <p className="text-md text-white/50 mt-3 max-w-xl leading-relaxed">
-                    A collection of web applications and development projects
-                    showcasing my expertise in the React ecosystem.
-                </p>
-                <SquigglyLine />
-            </div>
+            <section className="page-hero proof" aria-labelledby="projects-head">
+                <div className="container">
+                    <div className="page-hero__grid">
+                        <h1 id="projects-head">Projects</h1>
+                        <div className="page-hero__aside">
+                            <p className="lead">
+                                Web applications I have built in the React
+                                ecosystem, for clients and for myself.
+                            </p>
+                        </div>
+                    </div>
+                    <div className="page-hero__rule" aria-hidden="true" />
+                </div>
+            </section>
 
+            <section className="section--s" style={{ paddingTop: "var(--space-2xl)" }}>
+                <div className="container">
             {sections.length === 0 ? (
-                <p className="text-white/40">
-                    Projects are being updated — check back shortly.
+                <p className="note">
+                    Projects are being updated. Check back shortly.
                 </p>
             ) : sections.length === 1 ? (
                 // A tablist with one tab is just a label — show the section plain
@@ -97,6 +101,8 @@ export default async function Projects() {
                     ))}
                 />
             )}
-        </section>
+                </div>
+            </section>
+        </>
     );
 }

@@ -6,6 +6,7 @@ import {
     createProject,
     deleteProject,
     listProjects,
+    removeProjectImage,
     reorderProjects,
     updateProject,
     uploadProjectImage,
@@ -17,8 +18,21 @@ import {
     projectTypeOf,
     type Project,
 } from "@/lib/types";
-import { Cardio } from "ldrs/react";
-import "ldrs/react/Cardio.css";
+import {
+    ChevronDown,
+    ChevronLeft,
+    ChevronRight,
+    ChevronUp,
+    GripVertical,
+    Plus,
+    X,
+} from "lucide-react";
+
+/** Extra app screenshots, besides the thumbnail. */
+const MAX_SHOTS = 3;
+
+/** A screenshot in the form: already stored (url) or picked but not uploaded (file). */
+type Shot = { preview: string; url?: string; file?: File };
 
 const empty: ProjectInput = {
     title: "",
@@ -50,12 +64,19 @@ export default function Projects() {
     const [isEditing, setIsEdting] = useState(false);
     const [isFetching, setIsFetching] = useState(true);
     const [reordering, setReordering] = useState<string | null>(null);
+    const [shots, setShots] = useState<Shot[]>([]);
+    // Drag and drop: the row being dragged, and where it would land.
+    const [dragId, setDragId] = useState<string | null>(null);
+    const [dropAt, setDropAt] = useState<{ id: string; after: boolean } | null>(
+        null,
+    );
 
     const openAdd = () => {
         setEditing(null);
-        setForm({ ...empty, sort_order: projects.length });
+        setForm({ ...empty });
         setImageFile(null);
         setImagePreview("");
+        setShots([]);
         setTechInput("");
         setTagInput("");
         setShowForm(true);
@@ -65,6 +86,9 @@ export default function Projects() {
         setEditing(project);
         setForm({ ...project, project_type: projectTypeOf(project) });
         setImagePreview(project.thumbnail_url);
+        setShots(
+            (project.screenshots ?? []).map((url) => ({ url, preview: url })),
+        );
         setTechInput((project.tech_stack ?? []).join(", "));
         setTagInput(project.tag ?? "");
         setImageFile(null);
@@ -83,15 +107,39 @@ export default function Projects() {
         setImagePreview(URL.createObjectURL(file));
     };
 
-    const fetchProjects = async () => {
-        setIsFetching(true);
+    const handleShotsChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const files = Array.from(e.target.files ?? []);
+        e.target.value = "";
+        setShots((current) =>
+            [
+                ...current,
+                ...files.map((file) => ({
+                    file,
+                    preview: URL.createObjectURL(file),
+                })),
+            ].slice(0, MAX_SHOTS),
+        );
+    };
+
+    const moveShot = (index: number, direction: -1 | 1) =>
+        setShots((current) => {
+            const target = index + direction;
+            if (target < 0 || target >= current.length) return current;
+            const next = [...current];
+            [next[index], next[target]] = [next[target], next[index]];
+            return next;
+        });
+
+    // quiet: refresh in place, without swapping the list for skeletons.
+    const fetchProjects = async (quiet = false) => {
+        if (!quiet) setIsFetching(true);
         try {
             setProjects(await listProjects());
         } catch (err) {
             setError(errorMessage(err));
             console.error(err);
         }
-        setIsFetching(false);
+        if (!quiet) setIsFetching(false);
     };
 
     const handleSubmit = async (e: React.FormEvent) => {
@@ -107,6 +155,18 @@ export default function Projects() {
                 thumbnailUrl = url;
             }
 
+            const shotUrls = await Promise.all(
+                shots.map(async (shot) =>
+                    shot.file
+                        ? (await uploadProjectImage(shot.file)).url
+                        : shot.url!,
+                ),
+            );
+            // Only send the field when there is something to say, so the
+            // form keeps working before project-screenshots.sql has run.
+            const sendShots =
+                shotUrls.length > 0 || (editing?.screenshots ?? []).length > 0;
+
             const payload: ProjectInput = {
                 title: form.title,
                 description: form.description,
@@ -120,7 +180,14 @@ export default function Projects() {
                 repo_url: form.repo_url,
                 featured: form.featured,
                 thumbnail_url: thumbnailUrl,
-                sort_order: form.sort_order,
+                // A new project goes to the top: one below the smallest
+                // position in use. The next reorder renumbers from 0.
+                sort_order: editing
+                    ? form.sort_order
+                    : projects.length
+                      ? Math.min(...projects.map((p) => p.sort_order)) - 1
+                      : 0,
+                ...(sendShots ? { screenshots: shotUrls } : {}),
             };
 
             if (editing) {
@@ -129,10 +196,27 @@ export default function Projects() {
                 await createProject(payload);
             }
 
+            // Images taken out or replaced in the form leave storage too.
+            const dropped = [
+                ...(editing?.thumbnail_url &&
+                editing.thumbnail_url !== thumbnailUrl
+                    ? [editing.thumbnail_url]
+                    : []),
+                ...(editing?.screenshots ?? []).filter(
+                    (url) => !shotUrls.includes(url),
+                ),
+            ];
+            await Promise.all(dropped.map(removeProjectImage));
+
             await fetchProjects();
             closeForm();
         } catch (err) {
-            setError(errorMessage(err));
+            const message = errorMessage(err);
+            setError(
+                /screenshots/i.test(message) && /column/i.test(message)
+                    ? "The database has no place for app screenshots yet. Run supabase/project-screenshots.sql in the Supabase SQL editor, then save again."
+                    : message,
+            );
             console.error(err);
         } finally {
             setIsLoading(false);
@@ -170,445 +254,646 @@ export default function Projects() {
         [projects],
     );
 
-    // One reorder call that writes only the rows whose position changed,
-    // instead of two racing per-row writes.
-    const move = async (group: Project[], index: number, direction: -1 | 1) => {
-        const target = index + direction;
-        if (target < 0 || target >= group.length) return;
-
-        const shuffled = [...group];
-        [shuffled[index], shuffled[target]] = [
-            shuffled[target],
-            shuffled[index],
-        ];
-
-        // Slot the section's new order back into the slots it already occupies
-        // in the full list, leaving every other section's rows untouched.
-        const queue = shuffled.map((p) => p.id);
+    // Writes a section's new order. The section's rows go back into the slots
+    // they already occupy in the full list, leaving the other section alone,
+    // and the list updates on screen before the write so a drop feels instant.
+    const commitOrder = async (
+        group: Project[],
+        reordered: Project[],
+        movedId: string,
+    ) => {
+        const queue = reordered.map((p) => p.id);
         const inGroup = new Set(group.map((p) => p.id));
         const ids = projects.map((p) =>
             inGroup.has(p.id) ? queue.shift()! : p.id,
         );
+        const byId = new Map(projects.map((p) => [p.id, p]));
+        const previous = projects;
 
-        setReordering(group[index].id);
+        setProjects(ids.map((id) => byId.get(id)!));
+        setReordering(movedId);
         try {
             await reorderProjects(ids);
-            await fetchProjects();
+            await fetchProjects(true);
         } catch (err) {
+            setProjects(previous);
             setError(errorMessage(err));
             console.error(err);
         }
         setReordering(null);
     };
 
-    const inputClass =
-        "w-full bg-white/[0.04] border border-[#E8B84B]/15 focus:border-[#E8B84B]/50 text-white text-sm px-4 py-2.5 outline-none transition-colors placeholder-white/20";
-    const labelClass =
-        "block text-[11px] tracking-widest uppercase text-[#E8B84B]/60 mb-2";
+    const move = (group: Project[], index: number, direction: -1 | 1) => {
+        const target = index + direction;
+        if (target < 0 || target >= group.length) return;
+        const reordered = [...group];
+        [reordered[index], reordered[target]] = [
+            reordered[target],
+            reordered[index],
+        ];
+        commitOrder(group, reordered, group[index].id);
+    };
+
+    const endDrag = () => {
+        setDragId(null);
+        setDropAt(null);
+    };
+
+    // Drops only land inside the dragged project's own section.
+    const dragOver = (group: Project[], over: Project, e: React.DragEvent) => {
+        if (!dragId || !group.some((p) => p.id === dragId)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        const box = e.currentTarget.getBoundingClientRect();
+        const after = e.clientY > box.top + box.height / 2;
+        if (dropAt?.id !== over.id || dropAt.after !== after) {
+            setDropAt({ id: over.id, after });
+        }
+    };
+
+    const drop = (group: Project[], e: React.DragEvent) => {
+        e.preventDefault();
+        const dragged = group.find((p) => p.id === dragId);
+        const target = dropAt;
+        endDrag();
+        if (!dragged || !target || target.id === dragged.id) return;
+
+        const rest = group.filter((p) => p.id !== dragged.id);
+        const at =
+            rest.findIndex((p) => p.id === target.id) + (target.after ? 1 : 0);
+        const reordered = [...rest.slice(0, at), dragged, ...rest.slice(at)];
+        if (reordered.every((p, i) => p.id === group[i].id)) return;
+        commitOrder(group, reordered, dragged.id);
+    };
 
     useEffect(() => {
         fetchProjects();
     }, []);
 
+    const isSubmitting = editing ? isEditing : isCreating;
+
     return (
-        <div className="min-h-screen text-white">
+        <>
+            <div className="app-head">
+                <div>
+                    <h1>Projects</h1>
+                    <p>
+                        {projects.length} project
+                        {projects.length !== 1 ? "s" : ""}
+                        {projects.length > 0 &&
+                            `: ${sections
+                                .map(
+                                    ({ meta, items }) =>
+                                        `${items.length} ${meta.label.toLowerCase()}`,
+                                )
+                                .join(", ")}`}
+                    </p>
+                </div>
+                <div className="app-head__actions">
+                    <button
+                        type="button"
+                        className="btn btn--primary btn--small"
+                        onClick={openAdd}
+                    >
+                        <Plus aria-hidden="true" size={16} />
+                        Add project
+                    </button>
+                </div>
+            </div>
+
             <DashboardError
                 message={error}
                 onDismiss={() => setError(null)}
             />
 
-            {/* Header */}
-            <div className="border-b border-[#E8B84B]/10 pb-5 mb-6 flex items-start justify-between gap-4">
-                <div>
-                    <h1 className="text-xl font-bold tracking-tight">
-                        Projects
-                    </h1>
-                    <p className="text-[11px] text-white/30 mt-1 tracking-widest uppercase">
-                        {projects.length} project
-                        {projects.length !== 1 ? "s" : ""}
-                        {projects.length > 0 && (
-                            <span className="text-white/20">
-                                {" · "}
-                                {sections
-                                    .map(
-                                        ({ meta, items }) =>
-                                            `${items.length} ${meta.label}`,
-                                    )
-                                    .join(" · ")}
-                            </span>
-                        )}
-                    </p>
-                </div>
-                <button
-                    onClick={openAdd}
-                    className="shrink-0 bg-[#E8394D] hover:bg-[#E8394D]/80 text-white text-[11px] font-medium tracking-widest uppercase px-4 sm:px-5 py-2.5 transition-colors cursor-pointer"
-                >
-                    + New Project
-                </button>
-            </div>
-
-            {/* List — one section per project kind */}
+            {/* List: one section per project kind */}
             {isFetching ? (
-                <div className="space-y-2">
+                <ul className="records" aria-busy="true">
                     {Array.from({ length: 3 }).map((_, i) => (
-                        <div
-                            key={i}
-                            className="bg-[#0F0D2A] border border-[#E8B84B]/10 flex items-center gap-4 px-4 py-4 animate-pulse"
-                        >
-                            <div className="shrink-0 w-8 h-8 bg-white/5 rounded" />
-                            <div className="shrink-0 w-16 h-12 sm:w-24 sm:h-16 bg-white/5" />
-                            <div className="flex-1 space-y-2">
-                                <div className="h-3 bg-white/8 rounded w-1/3" />
-                                <div className="h-2.5 bg-white/5 rounded w-2/3" />
-                                <div className="flex gap-2">
-                                    <div className="h-4 w-12 bg-white/5 rounded" />
-                                    <div className="h-4 w-16 bg-white/5 rounded" />
-                                </div>
-                            </div>
-                        </div>
+                        <li key={i} className="record">
+                            <span
+                                className="skeleton skeleton--row"
+                                style={{ width: "100%" }}
+                            />
+                        </li>
                     ))}
-                </div>
+                </ul>
             ) : projects.length === 0 ? (
-                <div className="text-center py-24 text-white/20 text-xs tracking-widest uppercase">
-                    No projects yet. Add your first one.
+                <div className="empty">
+                    <strong>No projects yet</strong>
+                    <p>Add your first one.</p>
+                    <button
+                        type="button"
+                        className="btn btn--primary btn--small"
+                        onClick={openAdd}
+                    >
+                        Add project
+                    </button>
                 </div>
             ) : (
-                <div className="space-y-10">
-                    {sections.map(({ type, meta, items }) => (
-                        <section key={type}>
-                            <div className="flex items-baseline justify-between gap-3 mb-3">
-                                <h2 className="text-[11px] tracking-widest uppercase text-[#E8B84B]/70">
-                                    {meta.heading}
-                                </h2>
-                                <span className="text-[10px] text-white/20 tabular-nums">
-                                    {items.length}
-                                </span>
-                            </div>
+                sections.map(({ type, meta, items }) => (
+                    <section key={type}>
+                        <div className="app-sub">
+                            <h2>{sentenceCase(meta.heading)}</h2>
+                            <p>
+                                {items.length} project
+                                {items.length !== 1 ? "s" : ""}
+                            </p>
+                        </div>
 
-                            {items.length === 0 ? (
-                                <p className="border border-dashed border-white/8 px-4 py-8 text-center text-[11px] text-white/20 tracking-wider">
-                                    Nothing here yet — set a project&apos;s kind
-                                    to {meta.label} to list it in this section.
+                        {items.length === 0 ? (
+                            <div className="empty">
+                                <strong>Nothing here yet</strong>
+                                <p>
+                                    Set a project&apos;s kind to {meta.label}{" "}
+                                    to list it in this section.
                                 </p>
-                            ) : (
-                                <div className="space-y-2">
-                                    {items.map((project, index) => (
-                                        <ProjectRow
-                                            key={project.id}
-                                            project={project}
-                                            index={index}
-                                            count={items.length}
-                                            busy={!!reordering}
-                                            isMoving={reordering === project.id}
-                                            onMoveUp={() =>
-                                                move(items, index, -1)
-                                            }
-                                            onMoveDown={() =>
-                                                move(items, index, 1)
-                                            }
-                                            onEdit={() => openEdit(project)}
-                                            onDelete={() =>
-                                                setDeleteId(project.id)
-                                            }
-                                        />
-                                    ))}
-                                </div>
-                            )}
-                        </section>
-                    ))}
-                </div>
+                            </div>
+                        ) : (
+                            <ul className="records">
+                                {items.map((project, index) => (
+                                    <ProjectRow
+                                        key={project.id}
+                                        project={project}
+                                        index={index}
+                                        count={items.length}
+                                        busy={!!reordering}
+                                        isMoving={reordering === project.id}
+                                        onMoveUp={() => move(items, index, -1)}
+                                        onMoveDown={() =>
+                                            move(items, index, 1)
+                                        }
+                                        isDragging={dragId === project.id}
+                                        dropEdge={
+                                            dropAt?.id === project.id &&
+                                            dragId !== project.id
+                                                ? dropAt.after
+                                                    ? "after"
+                                                    : "before"
+                                                : undefined
+                                        }
+                                        onDragStart={(e) => {
+                                            e.dataTransfer.effectAllowed =
+                                                "move";
+                                            e.dataTransfer.setData(
+                                                "text/plain",
+                                                project.id,
+                                            );
+                                            setDragId(project.id);
+                                        }}
+                                        onDragOver={(e) =>
+                                            dragOver(items, project, e)
+                                        }
+                                        onDrop={(e) => drop(items, e)}
+                                        onDragEnd={endDrag}
+                                        onEdit={() => openEdit(project)}
+                                        onDelete={() =>
+                                            setDeleteId(project.id)
+                                        }
+                                    />
+                                ))}
+                            </ul>
+                        )}
+                    </section>
+                ))
             )}
 
             {/* Add / Edit Modal */}
             {showForm && (
                 <div
-                    className="fixed inset-0 bg-[#050414]/80 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center sm:p-5"
+                    className="dialog-scrim"
                     onClick={(e) => e.target === e.currentTarget && closeForm()}
                 >
-                    <div className="bg-[#0F0D2A] border border-[#E8B84B]/20 w-full sm:max-w-lg max-h-[95vh] sm:max-h-[90vh] overflow-y-auto">
-                        <div className="px-5 sm:px-7 py-5 border-b border-[#E8B84B]/10 flex items-center justify-between sticky top-0 bg-[#0F0D2A] z-10">
-                            <h2 className="text-base font-bold tracking-tight">
-                                {editing ? "Edit Project" : "New Project"}
+                    <div
+                        className="dialog"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="project-dialog-title"
+                    >
+                        <div className="dialog__head">
+                            <h2 id="project-dialog-title">
+                                {editing ? "Edit project" : "New project"}
                             </h2>
                             <button
+                                type="button"
+                                className="icon-btn icon-btn--xs icon-btn--quiet"
+                                aria-label="Close"
                                 onClick={closeForm}
-                                className="text-white/30 hover:text-white text-xl leading-none transition-colors cursor-pointer"
                             >
-                                ×
+                                <X aria-hidden="true" />
                             </button>
                         </div>
 
-                        <form
-                            onSubmit={handleSubmit}
-                            className="p-5 sm:p-7 space-y-5"
-                        >
-                            <div>
-                                <label className={labelClass}>Title *</label>
-                                <input
-                                    className={inputClass}
-                                    value={form.title}
-                                    onChange={(e) =>
-                                        setForm({
-                                            ...form,
-                                            title: e.target.value,
-                                        })
-                                    }
-                                    placeholder="Project name"
-                                    required
-                                />
-                            </div>
-
-                            <div>
-                                <label className={labelClass}>
-                                    Description
-                                </label>
-                                <textarea
-                                    className={`${inputClass} resize-none min-h-20`}
-                                    value={form.description}
-                                    onChange={(e) =>
-                                        setForm({
-                                            ...form,
-                                            description: e.target.value,
-                                        })
-                                    }
-                                    placeholder="Brief description..."
-                                />
-                            </div>
-
-                            <div>
-                                <label className={labelClass}>Kind</label>
-                                <div className="grid grid-cols-2 gap-2">
-                                    {PROJECT_TYPES.map((type) => {
-                                        const selected =
-                                            form.project_type === type;
-                                        return (
-                                            <button
-                                                key={type}
-                                                type="button"
-                                                aria-pressed={selected}
-                                                onClick={() =>
-                                                    setForm({
-                                                        ...form,
-                                                        project_type: type,
-                                                    })
-                                                }
-                                                className={`text-[11px] tracking-widest uppercase py-2.5 border transition-colors cursor-pointer ${
-                                                    selected
-                                                        ? "border-[#E8B84B]/50 bg-[#E8B84B]/10 text-[#E8B84B]"
-                                                        : "border-white/10 text-white/35 hover:border-[#E8B84B]/25 hover:text-white/60"
-                                                }`}
-                                            >
-                                                {PROJECT_TYPE_META[type].label}
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                                <p className="text-[10px] text-white/20 mt-1.5">
-                                    {PROJECT_TYPE_META[form.project_type].blurb}
-                                </p>
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                <div>
-                                    <label className={labelClass}>
-                                        Tech Stack
+                        <div className="dialog__body">
+                            <form className="form" onSubmit={handleSubmit}>
+                                <div className="field">
+                                    <label
+                                        className="field__label"
+                                        htmlFor="project-title"
+                                    >
+                                        Title <small>(required)</small>
                                     </label>
                                     <input
-                                        className={inputClass}
-                                        value={techInput}
+                                        id="project-title"
+                                        className="input"
+                                        value={form.title}
                                         onChange={(e) =>
-                                            setTechInput(e.target.value)
+                                            setForm({
+                                                ...form,
+                                                title: e.target.value,
+                                            })
                                         }
-                                        placeholder="React, Node.js"
+                                        placeholder="Project name"
+                                        required
                                     />
-                                    <p className="text-[10px] text-white/20 mt-1.5">
-                                        comma separated
+                                </div>
+
+                                <div className="field">
+                                    <label
+                                        className="field__label"
+                                        htmlFor="project-description"
+                                    >
+                                        Description
+                                    </label>
+                                    <textarea
+                                        id="project-description"
+                                        className="input"
+                                        value={form.description}
+                                        onChange={(e) =>
+                                            setForm({
+                                                ...form,
+                                                description: e.target.value,
+                                            })
+                                        }
+                                        placeholder="Brief description"
+                                    />
+                                </div>
+
+                                <div className="field">
+                                    <span
+                                        className="field__label"
+                                        id="project-kind-label"
+                                    >
+                                        Kind
+                                    </span>
+                                    <div
+                                        className="choices"
+                                        role="group"
+                                        aria-labelledby="project-kind-label"
+                                        aria-describedby="project-kind-hint"
+                                    >
+                                        {PROJECT_TYPES.map((type) => {
+                                            const selected =
+                                                form.project_type === type;
+                                            return (
+                                                <button
+                                                    key={type}
+                                                    type="button"
+                                                    className="choice"
+                                                    aria-pressed={selected}
+                                                    onClick={() =>
+                                                        setForm({
+                                                            ...form,
+                                                            project_type: type,
+                                                        })
+                                                    }
+                                                >
+                                                    {
+                                                        PROJECT_TYPE_META[type]
+                                                            .label
+                                                    }
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                    <p
+                                        className="field__hint"
+                                        id="project-kind-hint"
+                                    >
+                                        {
+                                            PROJECT_TYPE_META[form.project_type]
+                                                .blurb
+                                        }
                                     </p>
                                 </div>
-                                <div>
-                                    <label className={labelClass}>Tag</label>
-                                    <input
-                                        className={inputClass}
-                                        value={tagInput}
-                                        onChange={(e) =>
-                                            setTagInput(e.target.value)
-                                        }
-                                        placeholder="e.g. E-Commerce"
-                                    />
-                                </div>
-                            </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                <div>
-                                    <label className={labelClass}>
-                                        Live URL
-                                    </label>
-                                    <input
-                                        className={inputClass}
-                                        value={form.live_url}
-                                        onChange={(e) =>
-                                            setForm({
-                                                ...form,
-                                                live_url: e.target.value,
-                                            })
-                                        }
-                                        placeholder="https://..."
-                                        type="url"
-                                    />
-                                </div>
-                                <div>
-                                    <label className={labelClass}>
-                                        Repo URL
-                                    </label>
-                                    <input
-                                        className={inputClass}
-                                        value={form.repo_url}
-                                        onChange={(e) =>
-                                            setForm({
-                                                ...form,
-                                                repo_url: e.target.value,
-                                            })
-                                        }
-                                        placeholder="https://github.com/..."
-                                        type="url"
-                                    />
-                                </div>
-                            </div>
-
-                            <div>
-                                <label className={labelClass}>Thumbnail</label>
-                                {imagePreview ? (
-                                    <div className="relative">
-                                        <img
-                                            src={imagePreview}
-                                            alt="preview"
-                                            className="w-full h-40 object-cover"
-                                        />
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                setImagePreview("");
-                                                setImageFile(null);
-                                            }}
-                                            className="absolute top-2 right-2 bg-black/70 border border-white/20 text-white w-7 h-7 flex items-center justify-center text-sm hover:bg-black transition-colors cursor-pointer"
+                                <div className="form__row">
+                                    <div className="field">
+                                        <label
+                                            className="field__label"
+                                            htmlFor="project-tech"
                                         >
-                                            ×
-                                        </button>
-                                    </div>
-                                ) : (
-                                    <label className="flex flex-col items-center justify-center border border-dashed border-[#E8B84B]/25 hover:border-[#E8B84B]/50 transition-all px-6 py-8 cursor-pointer">
-                                        <span className="text-[11px] tracking-widest uppercase text-white/25">
-                                            Click to upload image
-                                        </span>
-                                        <span className="text-[10px] text-white/15 mt-1">
-                                            PNG, JPG, WEBP
-                                        </span>
+                                            Tech stack
+                                        </label>
                                         <input
-                                            type="file"
-                                            accept="image/*"
-                                            onChange={handleImageChange}
-                                            className="hidden"
+                                            id="project-tech"
+                                            className="input"
+                                            aria-describedby="project-tech-hint"
+                                            value={techInput}
+                                            onChange={(e) =>
+                                                setTechInput(e.target.value)
+                                            }
+                                            placeholder="React, Node.js"
                                         />
-                                    </label>
-                                )}
-                            </div>
+                                        <p
+                                            className="field__hint"
+                                            id="project-tech-hint"
+                                        >
+                                            Comma separated
+                                        </p>
+                                    </div>
+                                    <div className="field">
+                                        <label
+                                            className="field__label"
+                                            htmlFor="project-tag"
+                                        >
+                                            Tag
+                                        </label>
+                                        <input
+                                            id="project-tag"
+                                            className="input"
+                                            value={tagInput}
+                                            onChange={(e) =>
+                                                setTagInput(e.target.value)
+                                            }
+                                            placeholder="e.g. E-Commerce"
+                                        />
+                                    </div>
+                                </div>
 
-                            <label className="flex items-center gap-3 cursor-pointer">
-                                <input
-                                    type="checkbox"
-                                    checked={form.featured}
-                                    onChange={(e) =>
-                                        setForm({
-                                            ...form,
-                                            featured: e.target.checked,
-                                        })
-                                    }
-                                    className="w-4 h-4 accent-[#E8B84B] cursor-pointer"
-                                />
-                                <span className="text-[11px] text-white/35 tracking-wider">
-                                    Mark as featured project
-                                </span>
-                            </label>
+                                <div className="form__row">
+                                    <div className="field">
+                                        <label
+                                            className="field__label"
+                                            htmlFor="project-live-url"
+                                        >
+                                            Live URL
+                                        </label>
+                                        <input
+                                            id="project-live-url"
+                                            className="input"
+                                            value={form.live_url}
+                                            onChange={(e) =>
+                                                setForm({
+                                                    ...form,
+                                                    live_url: e.target.value,
+                                                })
+                                            }
+                                            placeholder="https://..."
+                                            type="url"
+                                        />
+                                    </div>
+                                    <div className="field">
+                                        <label
+                                            className="field__label"
+                                            htmlFor="project-repo-url"
+                                        >
+                                            Repo URL
+                                        </label>
+                                        <input
+                                            id="project-repo-url"
+                                            className="input"
+                                            value={form.repo_url}
+                                            onChange={(e) =>
+                                                setForm({
+                                                    ...form,
+                                                    repo_url: e.target.value,
+                                                })
+                                            }
+                                            placeholder="https://github.com/..."
+                                            type="url"
+                                        />
+                                    </div>
+                                </div>
 
-                            <div className="flex gap-3 pt-2">
-                                <button
-                                    type="submit"
-                                    className="flex-1 bg-[#E8394D] hover:bg-[#E8394D]/80 text-white text-[11px] tracking-widest uppercase py-3 transition-colors cursor-pointer font-medium flex items-center justify-center"
-                                >
-                                    {editing ? (
-                                        isEditing ? (
-                                            <Cardio
-                                                size="20"
-                                                stroke="2"
-                                                speed="2"
-                                                color="white"
+                                <div className="field">
+                                    <span className="field__label">
+                                        Thumbnail
+                                    </span>
+                                    {imagePreview ? (
+                                        <div className="preview">
+                                            <img
+                                                src={imagePreview}
+                                                alt="Thumbnail preview"
                                             />
-                                        ) : (
-                                            "Save Changes"
-                                        )
-                                    ) : isCreating ? (
-                                        <Cardio
-                                            size="20"
-                                            stroke="2"
-                                            speed="2"
-                                            color="white"
-                                        />
+                                            <button
+                                                type="button"
+                                                className="icon-btn icon-btn--xs"
+                                                aria-label="Remove image"
+                                                style={{
+                                                    background:
+                                                        "var(--color-paper-hi)",
+                                                }}
+                                                onClick={() => {
+                                                    setImagePreview("");
+                                                    setImageFile(null);
+                                                    setForm({
+                                                        ...form,
+                                                        thumbnail_url: "",
+                                                    });
+                                                }}
+                                            >
+                                                <X aria-hidden="true" />
+                                            </button>
+                                        </div>
                                     ) : (
-                                        "Add Project"
+                                        <label className="dropzone">
+                                            Click to upload an image
+                                            <small>PNG, JPG or WEBP</small>
+                                            <input
+                                                type="file"
+                                                accept="image/*"
+                                                onChange={handleImageChange}
+                                                className="sr-only"
+                                            />
+                                        </label>
                                     )}
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={closeForm}
-                                    className="px-6 text-[11px] tracking-widest uppercase border border-white/10 text-white/35 hover:border-[#E8B84B]/30 hover:text-[#E8B84B] transition-all cursor-pointer"
-                                >
-                                    Cancel
-                                </button>
-                            </div>
-                        </form>
+                                </div>
+
+                                <div className="field">
+                                    <span className="field__label">
+                                        App screenshots
+                                    </span>
+                                    <span className="field__hint">
+                                        For mobile apps: up to {MAX_SHOTS} more
+                                        screens, shown after the thumbnail in a
+                                        row that scrolls sideways.
+                                    </span>
+                                    {shots.length > 0 && (
+                                        <ul className="shots">
+                                            {shots.map((shot, i) => (
+                                                <li
+                                                    key={shot.preview}
+                                                    className="shots__item"
+                                                >
+                                                    <img
+                                                        src={shot.preview}
+                                                        alt={`Screenshot ${i + 1}`}
+                                                    />
+                                                    <div className="shots__tools">
+                                                        <button
+                                                            type="button"
+                                                            className="icon-btn icon-btn--xs"
+                                                            aria-label={`Move screenshot ${i + 1} left`}
+                                                            onClick={() =>
+                                                                moveShot(i, -1)
+                                                            }
+                                                            disabled={i === 0}
+                                                        >
+                                                            <ChevronLeft aria-hidden="true" />
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            className="icon-btn icon-btn--xs"
+                                                            aria-label={`Remove screenshot ${i + 1}`}
+                                                            onClick={() =>
+                                                                setShots(
+                                                                    shots.filter(
+                                                                        (_, j) =>
+                                                                            j !== i,
+                                                                    ),
+                                                                )
+                                                            }
+                                                        >
+                                                            <X aria-hidden="true" />
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            className="icon-btn icon-btn--xs"
+                                                            aria-label={`Move screenshot ${i + 1} right`}
+                                                            onClick={() =>
+                                                                moveShot(i, 1)
+                                                            }
+                                                            disabled={
+                                                                i ===
+                                                                shots.length - 1
+                                                            }
+                                                        >
+                                                            <ChevronRight aria-hidden="true" />
+                                                        </button>
+                                                    </div>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    )}
+                                    {shots.length < MAX_SHOTS && (
+                                        <label className="dropzone">
+                                            Click to add screenshots
+                                            <small>
+                                                {MAX_SHOTS - shots.length} more
+                                                allowed, portrait works best
+                                            </small>
+                                            <input
+                                                type="file"
+                                                accept="image/*"
+                                                multiple
+                                                onChange={handleShotsChange}
+                                                className="sr-only"
+                                            />
+                                        </label>
+                                    )}
+                                </div>
+
+                                <label className="check">
+                                    <input
+                                        type="checkbox"
+                                        checked={form.featured}
+                                        onChange={(e) =>
+                                            setForm({
+                                                ...form,
+                                                featured: e.target.checked,
+                                            })
+                                        }
+                                    />
+                                    Mark as featured project
+                                </label>
+
+                                <div className="dialog__foot">
+                                    <button
+                                        type="button"
+                                        className="btn btn--small"
+                                        onClick={closeForm}
+                                    >
+                                        Cancel
+                                    </button>
+                                    <button
+                                        type="submit"
+                                        className="btn btn--primary btn--small"
+                                        aria-busy={isSubmitting}
+                                    >
+                                        {isSubmitting && (
+                                            <span
+                                                className="spinner"
+                                                aria-hidden="true"
+                                            />
+                                        )}
+                                        {editing
+                                            ? isEditing
+                                                ? "Saving"
+                                                : "Save changes"
+                                            : isCreating
+                                              ? "Adding"
+                                              : "Add project"}
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
                     </div>
                 </div>
             )}
 
             {/* Delete Confirmation */}
             {deleteId && (
-                <div className="fixed inset-0 bg-[#050414]/80 backdrop-blur-sm z-50 flex items-center justify-center p-5">
-                    <div className="bg-[#0F0D2A] border border-[#E8394D]/25 p-8 w-full max-w-sm text-center">
-                        <h3 className="text-base font-bold mb-2">
-                            Delete project?
-                        </h3>
-                        <p className="text-[11px] text-white/35 leading-relaxed mb-7">
-                            This action cannot be undone. The project and its
-                            image will be permanently removed.
-                        </p>
-                        <div className="flex gap-3 justify-center">
-                            <button
-                                onClick={() => handleDelete(deleteId)}
-                                className="px-7 py-2.5 text-[11px] tracking-widest uppercase border border-[#E8394D]/40 text-[#E8394D] hover:bg-[#E8394D]/10 hover:border-[#E8394D] transition-all cursor-pointer flex items-center justify-center min-w-20"
-                            >
-                                {isDeleting ? (
-                                    <Cardio
-                                        size="20"
-                                        stroke="2"
-                                        speed="2"
-                                        color="white"
-                                    />
-                                ) : (
-                                    "Delete"
-                                )}
-                            </button>
-                            <button
-                                onClick={() => setDeleteId(null)}
-                                className="px-7 py-2.5 text-[11px] tracking-widest uppercase border border-white/10 text-white/35 hover:border-white/25 hover:text-white/55 transition-all cursor-pointer"
-                            >
-                                Cancel
-                            </button>
+                <div className="dialog-scrim">
+                    <div
+                        className="dialog dialog--s"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="delete-dialog-title"
+                    >
+                        <div className="dialog__head">
+                            <h2 id="delete-dialog-title">Delete project?</h2>
+                        </div>
+                        <div className="dialog__body">
+                            <p>
+                                This action cannot be undone. The project and
+                                its image will be permanently removed.
+                            </p>
+                            <div className="dialog__foot">
+                                <button
+                                    type="button"
+                                    className="btn btn--small"
+                                    onClick={() => setDeleteId(null)}
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="button"
+                                    className="btn btn--small btn--danger-fill"
+                                    aria-busy={isDeleting}
+                                    onClick={() => handleDelete(deleteId)}
+                                >
+                                    {isDeleting && (
+                                        <span
+                                            className="spinner"
+                                            aria-hidden="true"
+                                        />
+                                    )}
+                                    {isDeleting ? "Deleting" : "Delete"}
+                                </button>
+                            </div>
                         </div>
                     </div>
                 </div>
             )}
-        </div>
+        </>
     );
+}
+
+/** "Client Projects" -> "Client projects": headings come from shared metadata
+ *  that the public site renders in title case. */
+function sentenceCase(text: string) {
+    return text.charAt(0) + text.slice(1).toLowerCase();
 }
 
 /** One row of the project list. Identical in both sections, so it lives here
@@ -621,6 +906,12 @@ function ProjectRow({
     isMoving,
     onMoveUp,
     onMoveDown,
+    isDragging,
+    dropEdge,
+    onDragStart,
+    onDragOver,
+    onDrop,
+    onDragEnd,
     onEdit,
     onDelete,
 }: {
@@ -631,171 +922,142 @@ function ProjectRow({
     isMoving: boolean;
     onMoveUp: () => void;
     onMoveDown: () => void;
+    isDragging: boolean;
+    dropEdge?: "before" | "after";
+    onDragStart: (e: React.DragEvent) => void;
+    onDragOver: (e: React.DragEvent) => void;
+    onDrop: (e: React.DragEvent) => void;
+    onDragEnd: () => void;
     onEdit: () => void;
     onDelete: () => void;
 }) {
+    const tech = project.tech_stack ?? [];
+    // Only the grip starts a drag, so text in the row can still be selected
+    // and the buttons and links still click normally.
+    const [armed, setArmed] = useState(false);
+
     return (
-        <div
-            className={`bg-[#0F0D2A] border border-[#E8B84B]/10 hover:border-[#E8B84B]/25 transition-all duration-200 group ${
-                isMoving ? "opacity-50" : ""
-            }`}
+        <li
+            className="record"
+            aria-busy={isMoving || undefined}
+            data-dragging={isDragging || undefined}
+            data-drop={dropEdge}
+            draggable={armed && !busy}
+            onDragStart={onDragStart}
+            onDragOver={onDragOver}
+            onDrop={onDrop}
+            onDragEnd={() => {
+                setArmed(false);
+                onDragEnd();
+            }}
+            onPointerUp={() => setArmed(false)}
         >
-            <div className="flex items-center gap-4 px-4 py-4">
-                {/* Order + arrows */}
-                <div className="shrink-0 flex flex-col items-center gap-1">
-                    <button
-                        onClick={onMoveUp}
-                        disabled={index === 0 || busy}
-                        className="text-white/20 hover:text-[#E8B84B] disabled:opacity-20 disabled:cursor-not-allowed transition-colors cursor-pointer leading-none"
-                    >
-                        <svg
-                            width="12"
-                            height="12"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                        >
-                            <path
-                                d="M18 15L12 9L6 15"
-                                stroke="currentColor"
-                                strokeWidth="2"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                            />
-                        </svg>
-                    </button>
-                    <span className="text-[10px] text-white/20 tabular-nums w-5 text-center">
-                        {String(index + 1).padStart(2, "0")}
-                    </span>
-                    <button
-                        onClick={onMoveDown}
-                        disabled={index === count - 1 || busy}
-                        className="text-white/20 hover:text-[#E8B84B] disabled:opacity-20 disabled:cursor-not-allowed transition-colors cursor-pointer leading-none"
-                    >
-                        <svg
-                            width="12"
-                            height="12"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                        >
-                            <path
-                                d="M6 9L12 15L18 9"
-                                stroke="currentColor"
-                                strokeWidth="2"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                            />
-                        </svg>
-                    </button>
-                </div>
+            <span
+                className="record__grip"
+                title="Drag to reorder"
+                aria-hidden="true"
+                onPointerDown={() => setArmed(true)}
+                onPointerUp={() => setArmed(false)}
+            >
+                <GripVertical />
+            </span>
+            <div className="record__order">
+                <button
+                    type="button"
+                    className="icon-btn record__move"
+                    aria-label={`Move ${project.title} up`}
+                    onClick={onMoveUp}
+                    disabled={index === 0 || busy}
+                >
+                    <ChevronUp aria-hidden="true" />
+                </button>
+                <span className="record__index">
+                    {String(index + 1).padStart(2, "0")}
+                </span>
+                <button
+                    type="button"
+                    className="icon-btn record__move"
+                    aria-label={`Move ${project.title} down`}
+                    onClick={onMoveDown}
+                    disabled={index === count - 1 || busy}
+                >
+                    <ChevronDown aria-hidden="true" />
+                </button>
+            </div>
 
-                {/* Divider */}
-                <div className="shrink-0 w-px h-10 bg-[#E8B84B]/10" />
+            <div className="record__thumb">
+                {project.thumbnail_url ? (
+                    <img
+                        src={project.thumbnail_url}
+                        alt={project.title}
+                        draggable={false}
+                    />
+                ) : (
+                    "No image"
+                )}
+            </div>
 
-                {/* Thumbnail */}
-                <div className="shrink-0 w-16 h-12 sm:w-24 sm:h-16 bg-white/5 border border-white/5 overflow-hidden">
-                    {project.thumbnail_url ? (
-                        <img
-                            src={project.thumbnail_url}
-                            alt={project.title}
-                            className="w-full h-full object-cover"
-                        />
-                    ) : (
-                        <div className="w-full h-full flex items-center justify-center text-white/15 text-[9px] tracking-widest uppercase">
-                            No img
-                        </div>
+            <div className="record__main">
+                <h3 className="record__title">
+                    {project.title}
+                    {project.featured && (
+                        <span className="badge badge--accent">Featured</span>
                     )}
-                </div>
-
-                {/* Info */}
-                <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-1">
-                        <h3 className="text-sm font-semibold text-white truncate">
-                            {project.title}
-                        </h3>
-                        {project.featured && (
-                            <span className="shrink-0 text-[9px] tracking-widest uppercase px-2 py-0.5 bg-[#E8B84B]/10 text-[#E8B84B] border border-[#E8B84B]/20">
-                                Featured
+                </h3>
+                {project.tag && (
+                    <p className="record__meta">{project.tag}</p>
+                )}
+                <p className="record__desc">
+                    {project.description || "No description."}
+                </p>
+                {tech.length > 0 && (
+                    <div className="record__tags">
+                        {tech.slice(0, 3).map((t) => (
+                            <span key={t} className="badge">
+                                {t}
+                            </span>
+                        ))}
+                        {tech.length > 3 && (
+                            <span className="badge badge--muted">
+                                +{tech.length - 3}
                             </span>
                         )}
                     </div>
-                    <p className="text-[11px] text-white/35 truncate leading-relaxed">
-                        {project.description || "No description."}
-                    </p>
-                </div>
-
-                {/* Links — desktop only */}
-                <div className="shrink-0 hidden md:flex flex-col gap-1.5 items-end pr-2">
-                    {project.live_url && (
-                        <a
-                            href={project.live_url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-[10px] tracking-widest uppercase text-[#E8B84B] hover:text-[#E8B84B]/60 transition-colors"
-                        >
-                            Live ↗
-                        </a>
-                    )}
-                    {project.repo_url && (
-                        <a
-                            href={project.repo_url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-[10px] tracking-widest uppercase text-white/25 hover:text-white/50 transition-colors"
-                        >
-                            Repo ↗
-                        </a>
-                    )}
-                </div>
+                )}
             </div>
 
-            {/* Bottom row — tags + actions */}
-            <div className="flex items-center justify-between gap-3 px-4 pb-3 border-t border-white/5 pt-3">
-                <div className="flex flex-wrap gap-1.5 min-w-0">
-                    {(project.tech_stack ?? []).slice(0, 3).map((t) => (
-                        <span
-                            key={t}
-                            className="text-[10px] px-2 py-0.5 bg-white/5 text-white/45 shrink-0"
-                        >
-                            {t}
-                        </span>
-                    ))}
-                    {(project.tech_stack ?? []).length > 3 && (
-                        <span className="text-[10px] px-2 py-0.5 bg-white/5 text-white/25 shrink-0">
-                            +{(project.tech_stack ?? []).length - 3}
-                        </span>
-                    )}
-                    {project.tag && (
-                        <span className="text-[10px] px-2 py-0.5 bg-[#E8B84B]/8 text-[#E8B84B]/65 border border-[#E8B84B]/15 shrink-0">
-                            {project.tag}
-                        </span>
-                    )}
-                </div>
-
-                <div className="shrink-0 flex gap-2">
-                    {project.live_url && (
-                        <a
-                            href={project.live_url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="md:hidden text-[10px] tracking-widest uppercase text-[#E8B84B]/70 hover:text-[#E8B84B] transition-colors px-2 py-1.5 border border-[#E8B84B]/15"
-                        >
-                            Live ↗
-                        </a>
-                    )}
-                    <button
-                        onClick={onEdit}
-                        className="text-[11px] tracking-wider uppercase px-3 py-1.5 border border-white/10 text-white/35 hover:border-[#E8B84B]/40 hover:text-[#E8B84B] transition-all cursor-pointer"
+            <div className="record__actions">
+                {project.live_url && (
+                    <a
+                        className="btn btn--xs"
+                        href={project.live_url}
+                        target="_blank"
+                        rel="noreferrer"
                     >
-                        Edit
-                    </button>
-                    <button
-                        onClick={onDelete}
-                        className="text-[11px] tracking-wider uppercase px-3 py-1.5 border border-[#E8394D]/20 text-[#E8394D]/55 hover:border-[#E8394D] hover:text-[#E8394D] transition-all cursor-pointer"
+                        Live site
+                    </a>
+                )}
+                {project.repo_url && (
+                    <a
+                        className="btn btn--xs"
+                        href={project.repo_url}
+                        target="_blank"
+                        rel="noreferrer"
                     >
-                        Delete
-                    </button>
-                </div>
+                        Repo
+                    </a>
+                )}
+                <button type="button" className="btn btn--xs" onClick={onEdit}>
+                    Edit
+                </button>
+                <button
+                    type="button"
+                    className="btn btn--xs btn--danger"
+                    onClick={onDelete}
+                >
+                    Delete
+                </button>
             </div>
-        </div>
+        </li>
     );
 }

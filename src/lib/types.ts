@@ -10,12 +10,12 @@ export const PROJECT_TYPE_META: Record<
     client: {
         label: "Client",
         heading: "Client Projects",
-        blurb: "Production work built for clients and teams — shipped, maintained and used in the real world.",
+        blurb: "Production work built for clients and teams: shipped, maintained and used in the real world.",
     },
     personal: {
         label: "Personal",
         heading: "Personal Projects",
-        blurb: "Things I build for myself — experiments, tools I wanted to exist, and ideas worth chasing.",
+        blurb: "Things I build for myself: experiments, tools I wanted to exist, and ideas worth chasing.",
     },
 };
 
@@ -43,6 +43,11 @@ export interface Project {
     repo_url: string;
     featured: boolean;
     thumbnail_url: string;
+    /**
+     * Extra screenshots (mobile apps), shown after the thumbnail as a
+     * scrolling row. Missing until supabase/project-screenshots.sql has run.
+     */
+    screenshots?: string[] | null;
     sort_order: number;
     created_at: string;
 }

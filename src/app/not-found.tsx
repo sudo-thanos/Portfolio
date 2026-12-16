@@ -1,30 +1,28 @@
 /**
- * 404 Page
+ * 404 page
  */
 
-import { SquigglyLine } from "@/components/SquigglyLine";
-import Image from "next/image";
+import Link from "next/link";
 
 export default function NotFound() {
     return (
-        <>
-            <section className="w-[90%] max-w-240 pt-32 text-[1.5rem] mx-auto">
-                <h2 className="text-[2.5rem] font-bold">Page Not Found</h2>
-
-                <p className="mt-2 text-[1.5rem]">
-                    {"Sorry, the page you are looking for doesn't exist :("}
-                </p>
-
-                <SquigglyLine />
-
-                <Image
-                    src="/images/404.png"
-                    width={1024}
-                    height={1024}
-                    alt="Not found"
-                    className="w-[70%]"
-                />
+        <main id="main" tabIndex={-1} className="grow">
+            <section className="page-hero proof section--l" aria-labelledby="nf-head">
+                <div className="container">
+                    <div className="corridor">
+                        <h1 id="nf-head">Page not found</h1>
+                        <p className="lead">
+                            Sorry, the page you are looking for doesn&apos;t
+                            exist.
+                        </p>
+                        <p style={{ marginTop: "var(--space-xl)" }}>
+                            <Link href="/" className="btn btn--primary">
+                                Back to the home page
+                            </Link>
+                        </p>
+                    </div>
+                </div>
             </section>
-        </>
+        </main>
     );
 }

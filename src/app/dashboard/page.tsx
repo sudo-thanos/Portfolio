@@ -1,6 +1,6 @@
 "use client";
 
-import { FileText, Rocket, TrendingUp, BookOpen } from "lucide-react";
+import { FileText, Rocket, TrendingUp, ArrowRight } from "lucide-react";
 import {
     listProjects,
     listResumes,
@@ -9,14 +9,20 @@ import {
 } from "@/lib/db";
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import DashboardError, { errorMessage } from "@/components/DashboardError";
+
+type Counts = {
+    projects: number;
+    skills: number;
+    workHistory: number;
+    resumes: number;
+};
 
 export default function LabOverviewPage() {
-    const [counts, setCounts] = useState({
-        projects: 0,
-        skills: 0,
-        workHistory: 0,
-        resumes: 0,
-    });
+    // null until the first fetch lands, so the row can show a loading state
+    // instead of four zeros that look like real data.
+    const [counts, setCounts] = useState<Counts | null>(null);
+    const [error, setError] = useState<string | null>(null);
 
     const fetchMetrics = async () => {
         try {
@@ -33,8 +39,9 @@ export default function LabOverviewPage() {
                 workHistory: work.length,
                 resumes: resumes.length,
             });
-        } catch (error) {
-            console.error(error);
+        } catch (err) {
+            console.error(err);
+            setError(errorMessage(err));
         }
     };
 
@@ -43,135 +50,94 @@ export default function LabOverviewPage() {
     }, []);
 
     const labStats = [
-        { label: "Total Projects", value: counts.projects, icon: Rocket },
-        { label: "Skills", value: counts.skills, icon: TrendingUp },
-        { label: "Work History", value: counts.workHistory, icon: BookOpen },
-        { label: "Resumes", value: counts.resumes, icon: FileText },
-    ];
-
-    const recentUpdates = [
         {
-            icon: Rocket,
-            title: "New project added",
-            description: "Teacher-on-Demand Platform published",
-            time: "2 hours ago",
+            label: "Projects",
+            value: counts?.projects,
+            href: "/dashboard/projects",
         },
         {
-            icon: FileText,
-            title: "Case study updated",
-            description: "DLSim metrics refreshed",
-            time: "1 day ago",
+            label: "Skills",
+            value: counts?.skills,
+            href: "/dashboard/technical-skills",
         },
+        {
+            label: "Work history entries",
+            value: counts?.workHistory,
+            href: "/dashboard/work-history",
+        },
+        { label: "Resumes", value: counts?.resumes, href: "/dashboard/resume" },
     ];
 
     const quickActions = [
-        { icon: Rocket, label: "Add New Project", href: "/dashboard/projects" },
+        { icon: Rocket, label: "Add a new project", href: "/dashboard/projects" },
         {
             icon: FileText,
-            label: "Add New Tech Stack",
+            label: "Add to the tech stack",
             href: "/dashboard/technical-skills",
         },
-        { icon: TrendingUp, label: "Update Resume", href: "/dashboard/resume" },
+        { icon: TrendingUp, label: "Update the resume", href: "/dashboard/resume" },
     ];
 
     return (
-        <div className="min-h-screen text-white space-y-8">
-            {/* Welcome Section */}
-            <div className="border-b border-[#E8B84B]/10 pb-6">
-                <h2 className="text-xl font-bold tracking-tight">
-                    Welcome back, Daniel!
-                </h2>
-                <p className="text-[11px] text-white/30 mt-1 tracking-widest uppercase">
-                    Here&apos;s what&apos;s happening with your portfolio today
-                </p>
+        <>
+            <div className="app-head">
+                <div>
+                    <h1>Overview</h1>
+                    <p>Everything the public site reads from Supabase.</p>
+                </div>
+                <div className="app-head__actions">
+                    <Link href="/" target="_blank" className="btn btn--small">
+                        View the site
+                    </Link>
+                </div>
             </div>
 
-            {/* Stats Grid */}
-            <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
-                {labStats.map((stat, index) => {
-                    const Icon = stat.icon;
+            <DashboardError message={error} onDismiss={() => setError(null)} />
+
+            <div className="stats" aria-busy={counts === null}>
+                {labStats.map((stat) => (
+                    <Link key={stat.label} href={stat.href} className="stat">
+                        <span className="stat__value">
+                            {stat.value === undefined ? (
+                                <span
+                                    className="skeleton"
+                                    style={{ width: "2ch", height: "1em" }}
+                                    aria-label="Loading"
+                                />
+                            ) : (
+                                stat.value
+                            )}
+                        </span>
+                        <span className="stat__label">{stat.label}</span>
+                    </Link>
+                ))}
+            </div>
+
+            <div className="app-sub">
+                <h2>Shortcuts</h2>
+            </div>
+            <ul className="records">
+                {quickActions.map((action) => {
+                    const Icon = action.icon;
                     return (
-                        <div
-                            key={index}
-                            className="bg-[#0F0D2A] border border-[#E8B84B]/10 hover:border-[#E8B84B]/25 transition-all duration-200 p-5"
-                        >
-                            <div className="flex items-center justify-between mb-4">
-                                <span className="text-[10px] tracking-widest uppercase text-white/30">
-                                    {stat.label}
-                                </span>
-                                <Icon className="h-3.5 w-3.5 text-[#E8B84B]/40" />
+                        <li key={action.label} className="record">
+                            <span className="record__icon" aria-hidden="true">
+                                <Icon />
+                            </span>
+                            <div className="record__main">
+                                <Link href={action.href} className="link">
+                                    {action.label}
+                                </Link>
                             </div>
-                            <div className="text-2xl font-bold tracking-tight text-white">
-                                {stat.value}
-                            </div>
-                        </div>
+                            <ArrowRight
+                                aria-hidden="true"
+                                size={16}
+                                style={{ color: "var(--color-muted)" }}
+                            />
+                        </li>
                     );
                 })}
-            </div>
-
-            {/* Bottom Grid */}
-            <div className="grid gap-3 md:grid-cols-2">
-                {/* Recent Updates */}
-                <div className="bg-[#0F0D2A] border border-[#E8B84B]/10">
-                    <div className="px-5 py-4 border-b border-[#E8B84B]/10">
-                        <h3 className="text-[11px] tracking-widest uppercase text-white/50">
-                            Recent Updates
-                        </h3>
-                    </div>
-                    <div className="p-5 space-y-4">
-                        {recentUpdates.map((item, index) => {
-                            const Icon = item.icon;
-                            return (
-                                <div
-                                    key={index}
-                                    className="flex items-start gap-4"
-                                >
-                                    <div className="shrink-0 w-8 h-8 bg-[#E8B84B]/8 border border-[#E8B84B]/15 flex items-center justify-center">
-                                        <Icon className="h-3.5 w-3.5 text-[#E8B84B]/60" />
-                                    </div>
-                                    <div className="flex-1 min-w-0">
-                                        <p className="text-sm font-medium text-white">
-                                            {item.title}
-                                        </p>
-                                        <p className="text-[11px] text-white/35 mt-0.5">
-                                            {item.description}
-                                        </p>
-                                        <p className="text-[10px] text-white/20 mt-1 tracking-wider">
-                                            {item.time}
-                                        </p>
-                                    </div>
-                                </div>
-                            );
-                        })}
-                    </div>
-                </div>
-
-                {/* Quick Actions */}
-                <div className="bg-[#0F0D2A] border border-[#E8B84B]/10">
-                    <div className="px-5 py-4 border-b border-[#E8B84B]/10">
-                        <h3 className="text-[11px] tracking-widest uppercase text-white/50">
-                            Quick Actions
-                        </h3>
-                    </div>
-                    <div className="p-5 space-y-2">
-                        {quickActions.map((action, index) => {
-                            const Icon = action.icon;
-                            return (
-                                <Link
-                                    href={action.href}
-                                    key={index}
-                                    className="w-full flex items-center gap-3 px-4 py-3 border border-white/8 hover:border-[#E8B84B]/30 hover:bg-[#E8B84B]/3 text-white/40 hover:text-[#E8B84B] transition-all duration-200 cursor-pointer group"
-                                >
-                                    <Icon className="h-3.5 w-3.5 text-white/25 group-hover:text-[#E8B84B]/60 transition-colors" />
-                                    <span className="text-[11px] tracking-widest uppercase">
-                                        {action.label}
-                                    </span>
-                                </Link>
-                            );
-                        })}
-                    </div>
-                </div>
-            </div>
-        </div>
+            </ul>
+        </>
     );
 }

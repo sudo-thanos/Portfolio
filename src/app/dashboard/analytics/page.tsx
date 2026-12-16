@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Eye, Radio, BarChart3, CalendarClock } from "lucide-react";
 import { getHitTotals, getRecentHits } from "@/lib/db";
 import type { SiteHit } from "@/lib/types";
 
-const VISIT_COLOR = "#3987e5";
-const PING_COLOR = "#c98500";
+// Series colours come from the theme tokens: real visits in ink, keep-alive
+// pings in the muted grey so the eye lands on the traffic that matters.
+const VISIT_COLOR = "var(--color-ink)";
+const PING_COLOR = "var(--color-muted)";
 const DAYS_SHOWN = 14;
 
 function dayKey(d: Date) {
@@ -88,192 +89,225 @@ export default function AnalyticsPage() {
     const recentLog = hits.slice(0, 20);
 
     const statTiles = [
-        { label: "Total Visits", value: totals.visits, icon: Eye },
-        { label: "Total Pings", value: totals.pings, icon: Radio },
+        { label: "Total visits", value: totals.visits },
+        { label: "Total pings", value: totals.pings },
         {
-            label: "Combined Hits",
+            label: "Combined hits",
             value: totals.visits + totals.pings,
-            icon: BarChart3,
         },
-        { label: "Today", value: todayCount, icon: CalendarClock },
+        { label: "Today", value: todayCount },
     ];
 
     return (
-        <div className="min-h-screen text-white space-y-8">
-            <div className="border-b border-[#E8B84B]/10 pb-6">
-                <h2 className="text-xl font-bold tracking-tight">Analytics</h2>
-                <p className="text-[11px] text-white/30 mt-1 tracking-widest uppercase">
-                    Real visits vs. keep-alive pings
-                </p>
-            </div>
-
-            {/* Stats Grid */}
-            <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
-                {statTiles.map((stat, index) => {
-                    const Icon = stat.icon;
-                    return (
-                        <div
-                            key={index}
-                            className="bg-[#0F0D2A] border border-[#E8B84B]/10 hover:border-[#E8B84B]/25 transition-all duration-200 p-5"
-                        >
-                            <div className="flex items-center justify-between mb-4">
-                                <span className="text-[10px] tracking-widest uppercase text-white/30">
-                                    {stat.label}
-                                </span>
-                                <Icon className="h-3.5 w-3.5 text-[#E8B84B]/40" />
-                            </div>
-                            <div className="text-2xl font-bold tracking-tight text-white">
-                                {loading ? "–" : stat.value.toLocaleString()}
-                            </div>
-                        </div>
-                    );
-                })}
-            </div>
-
-            {/* Chart */}
-            <div className="bg-[#0F0D2A] border border-[#E8B84B]/10">
-                <div className="px-5 py-4 border-b border-[#E8B84B]/10 flex items-center justify-between">
-                    <h3 className="text-[11px] tracking-widest uppercase text-white/50">
-                        Last {DAYS_SHOWN} Days
-                    </h3>
-                    <div className="flex items-center gap-4 text-[10px] tracking-widest uppercase text-white/40">
-                        <span className="flex items-center gap-1.5">
-                            <span
-                                className="h-2 w-2 rounded-full"
-                                style={{ backgroundColor: VISIT_COLOR }}
-                            />
-                            Visits
-                        </span>
-                        <span className="flex items-center gap-1.5">
-                            <span
-                                className="h-2 w-2 rounded-full"
-                                style={{ backgroundColor: PING_COLOR }}
-                            />
-                            Pings
-                        </span>
-                    </div>
+        <>
+            <div className="app-head">
+                <div>
+                    <h1>Analytics</h1>
+                    <p>Real visits compared with keep-alive pings.</p>
                 </div>
-                <div className="p-5 overflow-x-auto">
-                    <div className="flex items-end gap-3 h-48 min-w-160 relative">
-                        {dayBuckets.map((day) => (
-                            <div
-                                key={day.key}
-                                className="flex-1 flex flex-col items-center gap-1 h-full justify-end relative"
-                                onMouseEnter={() => setHovered(day.key)}
-                                onMouseLeave={() => setHovered(null)}
-                            >
-                                {hovered === day.key && (
-                                    <div className="absolute bottom-full mb-2 z-10 bg-[#06031b] border border-[#E8B84B]/20 px-3 py-2 text-[10px] whitespace-nowrap shadow-lg">
-                                        <p className="text-white/50 mb-1">
-                                            {day.label}
-                                        </p>
-                                        <p style={{ color: VISIT_COLOR }}>
-                                            {day.visits} visits
-                                        </p>
-                                        <p style={{ color: PING_COLOR }}>
-                                            {day.pings} pings
-                                        </p>
-                                    </div>
+            </div>
+
+            <div className="app-stack">
+                {/* Stats */}
+                <div className="stats" aria-busy={loading}>
+                    {statTiles.map((stat, index) => (
+                        <div key={index} className="stat">
+                            <span className="stat__value">
+                                {loading ? (
+                                    <span
+                                        className="skeleton"
+                                        style={{ width: "2ch", height: "1em" }}
+                                        aria-label="Loading"
+                                    />
+                                ) : (
+                                    stat.value.toLocaleString()
                                 )}
-                                <div className="flex items-end gap-0.5 h-full w-full justify-center">
-                                    <div
-                                        className="w-2.5 rounded-t-sm transition-all"
-                                        style={{
-                                            height: `${(day.visits / maxDayValue) * 100}%`,
-                                            minHeight: day.visits > 0 ? 3 : 0,
-                                            backgroundColor: VISIT_COLOR,
-                                        }}
-                                    />
-                                    <div
-                                        className="w-2.5 rounded-t-sm transition-all"
-                                        style={{
-                                            height: `${(day.pings / maxDayValue) * 100}%`,
-                                            minHeight: day.pings > 0 ? 3 : 0,
-                                            backgroundColor: PING_COLOR,
-                                        }}
-                                    />
-                                </div>
-                                <span className="text-[9px] text-white/25 tracking-wide">
-                                    {day.label}
-                                </span>
-                            </div>
-                        ))}
-                    </div>
+                            </span>
+                            <span className="stat__label">{stat.label}</span>
+                        </div>
+                    ))}
                 </div>
-            </div>
 
-            {/* Recent Activity */}
-            <div className="bg-[#0F0D2A] border border-[#E8B84B]/10">
-                <div className="px-5 py-4 border-b border-[#E8B84B]/10">
-                    <h3 className="text-[11px] tracking-widest uppercase text-white/50">
-                        Recent Activity
-                    </h3>
-                </div>
-                <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
-                        <thead>
-                            <tr className="text-[10px] tracking-widest uppercase text-white/30 border-b border-white/5">
-                                <th className="text-left font-medium px-5 py-3">
-                                    Type
-                                </th>
-                                <th className="text-left font-medium px-5 py-3">
-                                    Path
-                                </th>
-                                <th className="text-left font-medium px-5 py-3">
-                                    Time
-                                </th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {!loading && recentLog.length === 0 && (
-                                <tr>
-                                    <td
-                                        colSpan={3}
-                                        className="px-5 py-6 text-center text-white/25 text-xs"
-                                    >
-                                        No activity recorded yet.
-                                    </td>
-                                </tr>
-                            )}
-                            {recentLog.map((hit) => (
-                                <tr
-                                    key={hit.id}
-                                    className="border-b border-white/5 last:border-0"
+                {/* Chart */}
+                <div className="panel" aria-busy={loading}>
+                    <div className="panel__head">
+                        <h2>Last {DAYS_SHOWN} days</h2>
+                        <div
+                            className="flex items-center gap-4"
+                            style={{
+                                fontSize: "var(--text-xs)",
+                                color: "var(--color-ink-2)",
+                            }}
+                        >
+                            <span className="flex items-center gap-1.5">
+                                <span
+                                    className="h-2 w-2 rounded-full"
+                                    style={{ backgroundColor: VISIT_COLOR }}
+                                    aria-hidden="true"
+                                />
+                                Visits
+                            </span>
+                            <span className="flex items-center gap-1.5">
+                                <span
+                                    className="h-2 w-2 rounded-full"
+                                    style={{ backgroundColor: PING_COLOR }}
+                                    aria-hidden="true"
+                                />
+                                Pings
+                            </span>
+                        </div>
+                    </div>
+                    <div className="panel__body overflow-x-auto">
+                        <div className="flex items-end gap-3 h-48 min-w-192 relative">
+                            {dayBuckets.map((day) => (
+                                <div
+                                    key={day.key}
+                                    className="flex-1 flex flex-col items-center gap-1 h-full justify-end relative"
+                                    onMouseEnter={() => setHovered(day.key)}
+                                    onMouseLeave={() => setHovered(null)}
                                 >
-                                    <td className="px-5 py-3">
-                                        <span
-                                            className="inline-flex items-center gap-1.5 text-[10px] tracking-widest uppercase"
+                                    {hovered === day.key && (
+                                        <div
+                                            className="panel absolute bottom-full mb-2 z-10 px-3 py-2 whitespace-nowrap"
                                             style={{
-                                                color:
-                                                    hit.type === "visit"
-                                                        ? VISIT_COLOR
-                                                        : PING_COLOR,
+                                                fontSize: "var(--text-xs)",
+                                                boxShadow: "var(--shadow-sheet)",
                                             }}
                                         >
-                                            <span
-                                                className="h-1.5 w-1.5 rounded-full"
+                                            <p
+                                                className="mb-1"
                                                 style={{
-                                                    backgroundColor:
-                                                        hit.type === "visit"
-                                                            ? VISIT_COLOR
-                                                            : PING_COLOR,
+                                                    color: "var(--color-muted)",
                                                 }}
-                                            />
-                                            {hit.type}
-                                        </span>
-                                    </td>
-                                    <td className="px-5 py-3 text-white/50 text-xs">
-                                        {hit.path ?? "—"}
-                                    </td>
-                                    <td className="px-5 py-3 text-white/30 text-xs">
-                                        {new Date(hit.created_at).toLocaleString()}
-                                    </td>
-                                </tr>
+                                            >
+                                                {day.label}
+                                            </p>
+                                            <p>{day.visits} visits</p>
+                                            <p
+                                                style={{
+                                                    color: "var(--color-ink-2)",
+                                                }}
+                                            >
+                                                {day.pings} pings
+                                            </p>
+                                        </div>
+                                    )}
+                                    <div className="flex items-end gap-0.5 h-full w-full justify-center">
+                                        <div
+                                            className="w-2.5 rounded-t-sm"
+                                            style={{
+                                                height: `${(day.visits / maxDayValue) * 100}%`,
+                                                minHeight: day.visits > 0 ? 3 : 0,
+                                                backgroundColor: VISIT_COLOR,
+                                            }}
+                                        />
+                                        <div
+                                            className="w-2.5 rounded-t-sm"
+                                            style={{
+                                                height: `${(day.pings / maxDayValue) * 100}%`,
+                                                minHeight: day.pings > 0 ? 3 : 0,
+                                                backgroundColor: PING_COLOR,
+                                            }}
+                                        />
+                                    </div>
+                                    <span
+                                        className="whitespace-nowrap"
+                                        style={{
+                                            fontSize: "var(--text-xs)",
+                                            color: "var(--color-muted)",
+                                        }}
+                                    >
+                                        {day.label}
+                                    </span>
+                                </div>
                             ))}
-                        </tbody>
-                    </table>
+                        </div>
+                    </div>
+                </div>
+
+                {/* Recent activity */}
+                <div className="panel">
+                    <div className="panel__head">
+                        <h2>Recent activity</h2>
+                    </div>
+                    <div className="table-wrap">
+                        <table className="table">
+                            <thead>
+                                <tr>
+                                    <th>Type</th>
+                                    <th>Path</th>
+                                    <th>Time</th>
+                                </tr>
+                            </thead>
+                            <tbody aria-busy={loading}>
+                                {loading &&
+                                    Array.from({ length: 3 }).map((_, i) => (
+                                        <tr key={i}>
+                                            <td colSpan={3}>
+                                                <span className="skeleton skeleton--line" />
+                                            </td>
+                                        </tr>
+                                    ))}
+                                {!loading && recentLog.length === 0 && (
+                                    <tr>
+                                        <td
+                                            colSpan={3}
+                                            style={{
+                                                color: "var(--color-muted)",
+                                            }}
+                                        >
+                                            No activity recorded yet.
+                                        </td>
+                                    </tr>
+                                )}
+                                {recentLog.map((hit) => (
+                                    <tr key={hit.id}>
+                                        <td>
+                                            <span
+                                                className={
+                                                    hit.type === "visit"
+                                                        ? "badge"
+                                                        : "badge badge--muted"
+                                                }
+                                            >
+                                                {hit.type === "visit"
+                                                    ? "Visit"
+                                                    : "Ping"}
+                                            </span>
+                                        </td>
+                                        <td
+                                            style={{
+                                                color: "var(--color-ink-2)",
+                                                overflowWrap: "anywhere",
+                                            }}
+                                        >
+                                            {hit.path ?? (
+                                                <span
+                                                    style={{
+                                                        color: "var(--color-muted)",
+                                                    }}
+                                                >
+                                                    None
+                                                </span>
+                                            )}
+                                        </td>
+                                        <td
+                                            className="whitespace-nowrap"
+                                            style={{
+                                                color: "var(--color-muted)",
+                                            }}
+                                        >
+                                            {new Date(
+                                                hit.created_at,
+                                            ).toLocaleString()}
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
-        </div>
+        </>
     );
 }

@@ -1,9 +1,11 @@
 /**
- * Footer — a Server Component. The hit total is fetched server-side so it is in
- * the initial HTML rather than popping in after hydration.
+ * Footer, a Server Component: a colophon block. The hit total is fetched
+ * server-side so it is in the initial HTML rather than popping in after
+ * hydration.
  */
 
 import Link from "next/link";
+import Logo from "@/components/Logo";
 import { getHitTotals } from "@/lib/api";
 
 export default async function Footer() {
@@ -11,31 +13,43 @@ export default async function Footer() {
     const totals = await getHitTotals();
 
     return (
-        <footer className="py-4 sm:py-6 md:py-[1.5rem] border-t border-[#94a3b8]/50">
-            <div className="mx-auto px-4 md:px-[3rem]">
-                <div className="flex flex-wrap-reverse items-center justify-between">
-                    <div className="flex items-center gap-1 sm:gap-2 md:gap-[.4rem]">
-                        <span className="font-bold text-lg sm:text-xl md:text-[1.5rem]">
-                            ©
-                        </span>
-                        <span className="text-sm sm:text-base">{year}</span>
-                        <p className="text-xs sm:text-sm md:text-[.9rem]">
-                            Built by Daniel Udechukwu
+        <footer className="colophon proof proof--foot">
+            <div className="container">
+                <div className="colophon__top">
+                    <Link href="/" className="colophon__mark nav__home" aria-label="Daniel Udechukwu, home">
+                        <Logo />
+                    </Link>
+                    <p className="colophon__text">
+                        Built by Daniel Udechukwu in Abuja, Nigeria. Set in
+                        Hedvig Letters Serif and Geist, on Next.js, with the
+                        projects, roles and skills served from Supabase.
+                    </p>
+                </div>
+
+                <div className="colophon__bottom">
+                    <p className="label">© {year} Daniel Udechukwu</p>
+                    <ul className="colophon__links">
+                        <li>
+                            <Link href="/projects" className="link">
+                                Projects
+                            </Link>
+                        </li>
+                        <li>
+                            <Link href="/resume" className="link">
+                                Tech stack
+                            </Link>
+                        </li>
+                        <li>
+                            <Link href="/contact" className="link">
+                                Contact
+                            </Link>
+                        </li>
+                    </ul>
+                    {typeof totals?.total === "number" && (
+                        <p className="label num">
+                            {totals.total.toLocaleString()} hits
                         </p>
-                    </div>
-                    <div className="flex items-center gap-4 md:gap-[1.5rem]">
-                        {typeof totals?.total === "number" && (
-                            <span className="text-xs sm:text-sm md:text-[.9rem] text-secondary">
-                                {totals.total.toLocaleString()} hits
-                            </span>
-                        )}
-                        <Link
-                            href="/resume"
-                            className="font-medium text-sm sm:text-base md:text-[1rem] cursor-pointer hover:text-accent transition-colors"
-                        >
-                            Tech Stack
-                        </Link>
-                    </div>
+                    )}
                 </div>
             </div>
         </footer>

@@ -2,6 +2,7 @@
 
 import useEmblaCarousel from "embla-carousel-react";
 import { useCallback, useEffect, useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import ProjectCard from "./ProjectCard";
 import { usePanelVisible } from "./ProjectsTabs";
 import type { Project } from "@/lib/types";
@@ -14,6 +15,9 @@ export default function ProjectsCarousel({ projects }: { projects: Project[] }) 
     const [emblaRef, emblaApi] = useEmblaCarousel({
         align: "start",
         containScroll: "trimSnaps",
+        // A swipe on an app's screenshot row scrolls the row, not the carousel.
+        watchDrag: (_api, event) =>
+            !(event.target instanceof Element && event.target.closest(".strip")),
     });
     const [canScrollPrev, setCanScrollPrev] = useState(false);
     const [canScrollNext, setCanScrollNext] = useState(false);
@@ -50,57 +54,49 @@ export default function ProjectsCarousel({ projects }: { projects: Project[] }) 
     }, [visible, emblaApi]);
 
     return (
-        <div className="block md:hidden">
-            <div className="embla overflow-hidden" ref={emblaRef}>
-                <div className="embla__container flex gap-4">
+        <div className="carousel">
+            <div className="carousel__viewport" ref={emblaRef}>
+                <div className="carousel__track">
                     {projects.map((project) => (
-                        <div
-                            key={project.id}
-                            className="embla__slide flex-[0_0_88%] min-w-0"
-                        >
+                        <div key={project.id} className="carousel__slide">
                             <ProjectCard project={project} />
                         </div>
                     ))}
                 </div>
             </div>
 
-            <div className="flex items-center justify-center mt-8 gap-5">
+            <div className="carousel__controls">
                 <button
+                    type="button"
                     onClick={scrollPrev}
                     disabled={!canScrollPrev}
                     aria-label="Previous project"
-                    className="flex h-9 w-9 cursor-pointer items-center justify-center border border-[#E8B84B]/20 hover:border-[#E8B84B]/50 disabled:opacity-20 transition-all"
+                    className="icon-btn"
                 >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="text-[#E8B84B]">
-                        <path d="M15 18L9 12L15 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
+                    <ChevronLeft size={20} aria-hidden="true" />
                 </button>
 
-                <div className="flex gap-2">
+                <div className="carousel__dots">
                     {projects.map((project, index) => (
                         <button
                             key={project.id}
+                            type="button"
                             onClick={() => scrollTo(index)}
                             aria-label={`Go to ${project.title}`}
                             aria-current={index === selectedIndex}
-                            className={`h-1.5 rounded-full transition-all duration-300 ${
-                                index === selectedIndex
-                                    ? "bg-[#E8B84B] w-6"
-                                    : "bg-white/20 w-1.5"
-                            }`}
+                            className="carousel__dot"
                         />
                     ))}
                 </div>
 
                 <button
+                    type="button"
                     onClick={scrollNext}
                     disabled={!canScrollNext}
                     aria-label="Next project"
-                    className="flex h-9 w-9 cursor-pointer items-center justify-center border border-[#E8B84B]/20 hover:border-[#E8B84B]/50 disabled:opacity-20 transition-all"
+                    className="icon-btn"
                 >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="text-[#E8B84B]">
-                        <path d="M9 18L15 12L9 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
+                    <ChevronRight size={20} aria-hidden="true" />
                 </button>
             </div>
         </div>

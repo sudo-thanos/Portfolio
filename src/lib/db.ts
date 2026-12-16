@@ -284,10 +284,17 @@ export const reorderProjects = publishes((ids: string[]) =>
 
 export const deleteProject = publishes(async (project: Project) => {
     await deleteRow("projects", project.id);
-    if (project.thumbnail_url) {
-        await removeFromBucket(project.thumbnail_url, BUCKETS.projectImages);
-    }
+    const files = [project.thumbnail_url, ...(project.screenshots ?? [])];
+    await Promise.all(
+        files
+            .filter(Boolean)
+            .map((url) => removeFromBucket(url, BUCKETS.projectImages)),
+    );
 });
+
+/** Deletes one stored project image, e.g. a screenshot taken out in the form. */
+export const removeProjectImage = (url: string) =>
+    removeFromBucket(url, BUCKETS.projectImages);
 
 export const uploadProjectImage = (file: File) =>
     uploadTo(BUCKETS.projectImages, "thumbnails", file);

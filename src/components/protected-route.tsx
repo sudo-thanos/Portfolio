@@ -1,10 +1,8 @@
 "use client";
 
 import { useAuth } from "@/context/auth-context";
-import { Cardio } from "ldrs/react";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
-import "ldrs/react/Cardio.css";
 
 export function ProtectedRoute({ children }: { children: React.ReactNode }) {
     const { isAuthenticated, isLoading } = useAuth();
@@ -18,8 +16,9 @@ export function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
     if (isLoading) {
         return (
-            <div className="flex justify-center items-center h-screen">
-                <Cardio size="200" stroke="10" speed="2" color="white" />
+            <div className="signin" role="status">
+                <span className="spinner" aria-hidden="true" />
+                <span className="sr-only">Checking your session</span>
             </div>
         );
     }
