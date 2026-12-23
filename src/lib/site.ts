@@ -3,7 +3,12 @@
 export const siteConfig = {
     name: "Daniel Udechukwu",
     jobTitle: "Full-Stack Engineer",
-    url: (process.env.NEXT_PUBLIC_SITE_URL ?? "https://danielu.dev").replace(
+    // The live address. Social previews, the canonical link, the sitemap and
+    // robots.txt are all built on it, so it must be a domain that answers.
+    // On a custom domain, set NEXT_PUBLIC_SITE_URL in Netlify instead.
+    url: (
+        process.env.NEXT_PUBLIC_SITE_URL ?? "https://udechukwu2.netlify.app"
+    ).replace(
         /\/$/,
         "",
     ),
