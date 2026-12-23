@@ -282,6 +282,33 @@ export const reorderProjects = publishes((ids: string[]) =>
     reorder("projects", ids),
 );
 
+/** Change a few fields of one project, e.g. hide it or take it off the homepage. */
+export const updateProjectFields = publishes(
+    (id: string, fields: Partial<ProjectInput>) =>
+        updateRow("projects", id, fields),
+);
+
+/**
+ * Persist the homepage order of featured projects: `ids` in their new order,
+ * each project's featured_order becomes its position.
+ */
+export const reorderFeatured = publishes(async (ids: string[]) => {
+    const results = await Promise.all(
+        ids.map((id, index) =>
+            db
+                .from("projects")
+                .update({ featured_order: index })
+                .eq("id", id)
+                .select("id"),
+        ),
+    );
+    const failed = results.find((r) => r.error);
+    if (failed?.error) throw new DbError(failed.error.message);
+    if (results.some((r) => !r.data?.length)) {
+        throw new NoRowsAffected("Reordering the homepage projects");
+    }
+});
+
 export const deleteProject = publishes(async (project: Project) => {
     await deleteRow("projects", project.id);
     const files = [project.thumbnail_url, ...(project.screenshots ?? [])];

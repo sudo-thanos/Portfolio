@@ -48,6 +48,14 @@ export interface Project {
      * scrolling row. Missing until supabase/project-screenshots.sql has run.
      */
     screenshots?: string[] | null;
+    /**
+     * Position among featured projects on the homepage; the first (with a
+     * screenshot) fills the big tile. Missing until
+     * supabase/project-homepage-and-hidden.sql has run.
+     */
+    featured_order?: number | null;
+    /** Kept off the public site but not deleted. Missing until the same file has run. */
+    hidden?: boolean | null;
     sort_order: number;
     created_at: string;
 }

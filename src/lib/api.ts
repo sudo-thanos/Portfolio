@@ -41,13 +41,17 @@ function fallbackOnError<T>(
     return data ?? fallback;
 }
 
+/** Every project the public may see: hidden ones are left out here, once,
+ *  so no page or the sitemap can show them by accident. */
 export async function getProjects(): Promise<Project[]> {
     const result = await supabaseServer
         .from("projects")
         .select("*")
         .order("sort_order", { ascending: true });
 
-    return fallbackOnError("projects", result, []);
+    return fallbackOnError("projects", result, []).filter(
+        (project) => !project.hidden,
+    );
 }
 
 /**

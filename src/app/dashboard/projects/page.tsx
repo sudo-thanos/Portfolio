@@ -1,17 +1,24 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import DashboardError, { errorMessage } from "@/components/DashboardError";
 import {
     createProject,
     deleteProject,
     listProjects,
     removeProjectImage,
+    reorderFeatured,
     reorderProjects,
     updateProject,
+    updateProjectFields,
     uploadProjectImage,
     type ProjectInput,
 } from "@/lib/db";
+import {
+    HOMEPAGE_TILES,
+    featuredInOrder,
+    homepageProjects,
+} from "@/lib/featured";
 import {
     PROJECT_TYPES,
     PROJECT_TYPE_META,
@@ -27,6 +34,27 @@ import {
     Plus,
     X,
 } from "lucide-react";
+
+/** Columns added by later SQL files: a save that needs one names the file. */
+const MIGRATIONS: [RegExp, string][] = [
+    [/screenshots/i, "supabase/project-screenshots.sql"],
+    [/featured_order|hidden/i, "supabase/project-homepage-and-hidden.sql"],
+];
+
+function friendlyError(err: unknown): string {
+    const message = errorMessage(err);
+    if (/column/i.test(message)) {
+        for (const [pattern, file] of MIGRATIONS) {
+            if (pattern.test(message)) {
+                return `The database is missing a column this needs. Run ${file} in the Supabase SQL editor, then try again.`;
+            }
+        }
+    }
+    return message;
+}
+
+/** Which list a drag belongs to: a project kind's section, or the homepage. */
+type DragScope = string;
 
 /** Extra app screenshots, besides the thumbnail. */
 const MAX_SHOTS = 3;
@@ -66,10 +94,14 @@ export default function Projects() {
     const [reordering, setReordering] = useState<string | null>(null);
     const [shots, setShots] = useState<Shot[]>([]);
     // Drag and drop: the row being dragged, and where it would land.
-    const [dragId, setDragId] = useState<string | null>(null);
-    const [dropAt, setDropAt] = useState<{ id: string; after: boolean } | null>(
+    const [drag, setDrag] = useState<{ id: string; scope: DragScope } | null>(
         null,
     );
+    const [dropAt, setDropAt] = useState<{
+        id: string;
+        after: boolean;
+        scope: DragScope;
+    } | null>(null);
 
     const openAdd = () => {
         setEditing(null);
@@ -188,6 +220,25 @@ export default function Projects() {
                       ? Math.min(...projects.map((p) => p.sort_order)) - 1
                       : 0,
                 ...(sendShots ? { screenshots: shotUrls } : {}),
+                // Only sent once the columns exist (or when needed), so the
+                // form keeps working before the homepage SQL file has run.
+                ...(hasColumn("hidden") || form.hidden
+                    ? { hidden: !!form.hidden }
+                    : {}),
+                // Newly featured: last in the homepage order.
+                ...(hasColumn("featured_order") &&
+                form.featured &&
+                !editing?.featured
+                    ? {
+                          featured_order:
+                              Math.max(
+                                  -1,
+                                  ...projects
+                                      .filter((p) => p.featured)
+                                      .map((p) => p.featured_order ?? -1),
+                              ) + 1,
+                      }
+                    : {}),
             };
 
             if (editing) {
@@ -211,12 +262,7 @@ export default function Projects() {
             await fetchProjects();
             closeForm();
         } catch (err) {
-            const message = errorMessage(err);
-            setError(
-                /screenshots/i.test(message) && /column/i.test(message)
-                    ? "The database has no place for app screenshots yet. Run supabase/project-screenshots.sql in the Supabase SQL editor, then save again."
-                    : message,
-            );
+            setError(friendlyError(err));
             console.error(err);
         } finally {
             setIsLoading(false);
@@ -294,27 +340,117 @@ export default function Projects() {
         commitOrder(group, reordered, group[index].id);
     };
 
+    /** True once the column exists in the database (it comes back on every row). */
+    const hasColumn = (key: string) => projects.some((p) => key in p);
+
+    // The homepage list: featured projects in homepage order, and the six
+    // tiles the homepage actually shows (the same rule as the live page).
+    const featured = useMemo(() => featuredInOrder(projects), [projects]);
+    const onHomepage = useMemo(() => homepageProjects(projects), [projects]);
+    const bigTileId = onHomepage[0]?.id;
+    const shownIds = new Set(onHomepage.map((p) => p.id));
+    const filledFromOrder = onHomepage.filter((p) => !p.featured).length;
+
+    // Writes the homepage order; the list updates on screen first.
+    const commitFeatured = async (reordered: Project[], movedId: string) => {
+        const ids = reordered.map((p) => p.id);
+        const position = new Map(ids.map((id, i) => [id, i]));
+        const previous = projects;
+
+        setProjects(
+            projects.map((p) =>
+                position.has(p.id)
+                    ? { ...p, featured_order: position.get(p.id)! }
+                    : p,
+            ),
+        );
+        setReordering(movedId);
+        try {
+            await reorderFeatured(ids);
+            await fetchProjects(true);
+        } catch (err) {
+            setProjects(previous);
+            setError(friendlyError(err));
+            console.error(err);
+        }
+        setReordering(null);
+    };
+
+    const moveFeatured = (index: number, direction: -1 | 1) => {
+        const target = index + direction;
+        if (target < 0 || target >= featured.length) return;
+        const reordered = [...featured];
+        [reordered[index], reordered[target]] = [
+            reordered[target],
+            reordered[index],
+        ];
+        commitFeatured(reordered, featured[index].id);
+    };
+
+    const makeBigTile = (project: Project) =>
+        commitFeatured(
+            [project, ...featured.filter((p) => p.id !== project.id)],
+            project.id,
+        );
+
+    // One-field changes (hide, show, take off the homepage), shown at once.
+    const changeProject = async (
+        project: Project,
+        fields: Partial<ProjectInput>,
+    ) => {
+        const previous = projects;
+        setProjects(
+            projects.map((p) => (p.id === project.id ? { ...p, ...fields } : p)),
+        );
+        setReordering(project.id);
+        try {
+            await updateProjectFields(project.id, fields);
+            await fetchProjects(true);
+        } catch (err) {
+            setProjects(previous);
+            setError(friendlyError(err));
+            console.error(err);
+        }
+        setReordering(null);
+    };
+
     const endDrag = () => {
-        setDragId(null);
+        setDrag(null);
         setDropAt(null);
     };
 
-    // Drops only land inside the dragged project's own section.
-    const dragOver = (group: Project[], over: Project, e: React.DragEvent) => {
-        if (!dragId || !group.some((p) => p.id === dragId)) return;
+    // A drop only lands in the list the drag started in.
+    const dragOver = (
+        scope: DragScope,
+        over: Project,
+        e: React.DragEvent,
+    ) => {
+        if (drag?.scope !== scope) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = "move";
         const box = e.currentTarget.getBoundingClientRect();
         const after = e.clientY > box.top + box.height / 2;
-        if (dropAt?.id !== over.id || dropAt.after !== after) {
-            setDropAt({ id: over.id, after });
+        if (
+            dropAt?.id !== over.id ||
+            dropAt.after !== after ||
+            dropAt.scope !== scope
+        ) {
+            setDropAt({ id: over.id, after, scope });
         }
     };
 
-    const drop = (group: Project[], e: React.DragEvent) => {
+    const drop = (
+        scope: DragScope,
+        group: Project[],
+        e: React.DragEvent,
+        commit: (reordered: Project[], movedId: string) => void,
+    ) => {
         e.preventDefault();
-        const dragged = group.find((p) => p.id === dragId);
-        const target = dropAt;
+        const dragged =
+            drag?.scope === scope
+                ? group.find((p) => p.id === drag.id)
+                : undefined;
+        const target = dropAt?.scope === scope ? dropAt : null;
         endDrag();
         if (!dragged || !target || target.id === dragged.id) return;
 
@@ -323,8 +459,48 @@ export default function Projects() {
             rest.findIndex((p) => p.id === target.id) + (target.after ? 1 : 0);
         const reordered = [...rest.slice(0, at), dragged, ...rest.slice(at)];
         if (reordered.every((p, i) => p.id === group[i].id)) return;
-        commitOrder(group, reordered, dragged.id);
+        commit(reordered, dragged.id);
     };
+
+    /** The drag-and-drop props of one row in one list. */
+    const dragProps = (
+        scope: DragScope,
+        group: Project[],
+        project: Project,
+        commit: (reordered: Project[], movedId: string) => void,
+    ) => ({
+        isDragging: drag?.scope === scope && drag.id === project.id,
+        dropEdge:
+            dropAt?.scope === scope &&
+            dropAt.id === project.id &&
+            drag?.id !== project.id
+                ? dropAt.after
+                    ? ("after" as const)
+                    : ("before" as const)
+                : undefined,
+        onDragStart: (e: React.DragEvent) => {
+            e.dataTransfer.effectAllowed = "move";
+            e.dataTransfer.setData("text/plain", project.id);
+            setDrag({ id: project.id, scope });
+        },
+        onDragOver: (e: React.DragEvent) => dragOver(scope, project, e),
+        onDrop: (e: React.DragEvent) => drop(scope, group, e, commit),
+        onDragEnd: endDrag,
+    });
+
+    /** Why a featured project is or is not on the homepage. */
+    const homepageBadge = (project: Project) =>
+        project.id === bigTileId ? (
+            <span className="badge badge--accent">Big tile</span>
+        ) : project.hidden ? (
+            <span className="badge badge--muted">Hidden, not shown</span>
+        ) : !project.thumbnail_url ? (
+            <span className="badge badge--muted">No image, not shown</span>
+        ) : !shownIds.has(project.id) ? (
+            <span className="badge badge--muted">
+                Not shown, only {HOMEPAGE_TILES} tiles
+            </span>
+        ) : null;
 
     useEffect(() => {
         fetchProjects();
@@ -391,7 +567,93 @@ export default function Projects() {
                     </button>
                 </div>
             ) : (
-                sections.map(({ type, meta, items }) => (
+                <>
+                <section aria-labelledby="homepage-head">
+                    <div className="app-sub">
+                        <h2 id="homepage-head">Homepage</h2>
+                        <p>{featured.length} featured</p>
+                    </div>
+                    <p className="app-note">
+                        Featured projects, in the order they appear on the
+                        homepage. The first one with an image fills the big
+                        tile. Drag or use the arrows to reorder.
+                    </p>
+                    {featured.length === 0 ? (
+                        <div className="empty">
+                            <strong>No featured projects</strong>
+                            <p>
+                                The homepage shows the first {HOMEPAGE_TILES}{" "}
+                                projects with an image, in the order below.
+                                Tick &ldquo;Mark as featured project&rdquo; on
+                                a project to choose it here.
+                            </p>
+                        </div>
+                    ) : (
+                        <ul className="records">
+                            {featured.map((project, index) => (
+                                <ProjectRow
+                                    key={project.id}
+                                    compact
+                                    project={project}
+                                    index={index}
+                                    count={featured.length}
+                                    busy={!!reordering}
+                                    isMoving={reordering === project.id}
+                                    onMoveUp={() => moveFeatured(index, -1)}
+                                    onMoveDown={() => moveFeatured(index, 1)}
+                                    {...dragProps(
+                                        "homepage",
+                                        featured,
+                                        project,
+                                        commitFeatured,
+                                    )}
+                                    badge={homepageBadge(project)}
+                                    actions={
+                                        <>
+                                            {project.id !== bigTileId && (
+                                                <button
+                                                    type="button"
+                                                    className="btn btn--xs"
+                                                    onClick={() =>
+                                                        makeBigTile(project)
+                                                    }
+                                                    disabled={
+                                                        !!reordering ||
+                                                        !!project.hidden ||
+                                                        !project.thumbnail_url
+                                                    }
+                                                >
+                                                    Make big tile
+                                                </button>
+                                            )}
+                                            <button
+                                                type="button"
+                                                className="btn btn--xs"
+                                                aria-label={`Remove ${project.title} from the homepage`}
+                                                onClick={() =>
+                                                    changeProject(project, {
+                                                        featured: false,
+                                                    })
+                                                }
+                                                disabled={!!reordering}
+                                            >
+                                                Remove
+                                            </button>
+                                        </>
+                                    }
+                                />
+                            ))}
+                        </ul>
+                    )}
+                    {featured.length > 0 && filledFromOrder > 0 && (
+                        <p className="app-note">
+                            The other {filledFromOrder} tile
+                            {filledFromOrder !== 1 ? "s" : ""} come from the
+                            project order below.
+                        </p>
+                    )}
+                </section>
+                {sections.map(({ type, meta, items }) => (
                     <section key={type}>
                         <div className="app-sub">
                             <h2>{sentenceCase(meta.heading)}</h2>
@@ -423,29 +685,22 @@ export default function Projects() {
                                         onMoveDown={() =>
                                             move(items, index, 1)
                                         }
-                                        isDragging={dragId === project.id}
-                                        dropEdge={
-                                            dropAt?.id === project.id &&
-                                            dragId !== project.id
-                                                ? dropAt.after
-                                                    ? "after"
-                                                    : "before"
-                                                : undefined
+                                        {...dragProps(
+                                            type,
+                                            items,
+                                            project,
+                                            (reordered, movedId) =>
+                                                commitOrder(
+                                                    items,
+                                                    reordered,
+                                                    movedId,
+                                                ),
+                                        )}
+                                        onToggleHidden={() =>
+                                            changeProject(project, {
+                                                hidden: !project.hidden,
+                                            })
                                         }
-                                        onDragStart={(e) => {
-                                            e.dataTransfer.effectAllowed =
-                                                "move";
-                                            e.dataTransfer.setData(
-                                                "text/plain",
-                                                project.id,
-                                            );
-                                            setDragId(project.id);
-                                        }}
-                                        onDragOver={(e) =>
-                                            dragOver(items, project, e)
-                                        }
-                                        onDrop={(e) => drop(items, e)}
-                                        onDragEnd={endDrag}
                                         onEdit={() => openEdit(project)}
                                         onDelete={() =>
                                             setDeleteId(project.id)
@@ -455,7 +710,8 @@ export default function Projects() {
                             </ul>
                         )}
                     </section>
-                ))
+                ))}
+                </>
             )}
 
             {/* Add / Edit Modal */}
@@ -808,6 +1064,21 @@ export default function Projects() {
                                     Mark as featured project
                                 </label>
 
+                                <label className="check">
+                                    <input
+                                        type="checkbox"
+                                        checked={!!form.hidden}
+                                        onChange={(e) =>
+                                            setForm({
+                                                ...form,
+                                                hidden: e.target.checked,
+                                            })
+                                        }
+                                    />
+                                    Hide from the site (kept here in the
+                                    dashboard)
+                                </label>
+
                                 <div className="dialog__foot">
                                     <button
                                         type="button"
@@ -914,6 +1185,10 @@ function ProjectRow({
     onDragEnd,
     onEdit,
     onDelete,
+    onToggleHidden,
+    compact = false,
+    badge,
+    actions,
 }: {
     project: Project;
     index: number;
@@ -928,8 +1203,15 @@ function ProjectRow({
     onDragOver: (e: React.DragEvent) => void;
     onDrop: (e: React.DragEvent) => void;
     onDragEnd: () => void;
-    onEdit: () => void;
-    onDelete: () => void;
+    onEdit?: () => void;
+    onDelete?: () => void;
+    onToggleHidden?: () => void;
+    /** The homepage list: title, kind and badge only. */
+    compact?: boolean;
+    /** Replaces the Featured/Hidden badges. */
+    badge?: ReactNode;
+    /** Replaces the default actions. */
+    actions?: ReactNode;
 }) {
     const tech = project.tech_stack ?? [];
     // Only the grip starts a drag, so text in the row can still be selected
@@ -940,6 +1222,7 @@ function ProjectRow({
         <li
             className="record"
             aria-busy={isMoving || undefined}
+            data-hidden={project.hidden || undefined}
             data-dragging={isDragging || undefined}
             data-drop={dropEdge}
             draggable={armed && !busy}
@@ -1000,17 +1283,32 @@ function ProjectRow({
             <div className="record__main">
                 <h3 className="record__title">
                     {project.title}
-                    {project.featured && (
-                        <span className="badge badge--accent">Featured</span>
+                    {badge !== undefined ? (
+                        badge
+                    ) : (
+                        <>
+                            {project.hidden && (
+                                <span className="badge badge--muted">
+                                    Hidden
+                                </span>
+                            )}
+                            {project.featured && (
+                                <span className="badge badge--accent">
+                                    Featured
+                                </span>
+                            )}
+                        </>
                     )}
                 </h3>
                 {project.tag && (
                     <p className="record__meta">{project.tag}</p>
                 )}
-                <p className="record__desc">
-                    {project.description || "No description."}
-                </p>
-                {tech.length > 0 && (
+                {!compact && (
+                    <p className="record__desc">
+                        {project.description || "No description."}
+                    </p>
+                )}
+                {!compact && tech.length > 0 && (
                     <div className="record__tags">
                         {tech.slice(0, 3).map((t) => (
                             <span key={t} className="badge">
@@ -1027,6 +1325,8 @@ function ProjectRow({
             </div>
 
             <div className="record__actions">
+                {actions ?? (
+                <>
                 {project.live_url && (
                     <a
                         className="btn btn--xs"
@@ -1047,6 +1347,22 @@ function ProjectRow({
                         Repo
                     </a>
                 )}
+                {onToggleHidden && (
+                    <button
+                        type="button"
+                        className="btn btn--xs"
+                        aria-pressed={!!project.hidden}
+                        aria-label={
+                            project.hidden
+                                ? `Show ${project.title} on the site`
+                                : `Hide ${project.title} from the site`
+                        }
+                        onClick={onToggleHidden}
+                        disabled={busy}
+                    >
+                        {project.hidden ? "Show" : "Hide"}
+                    </button>
+                )}
                 <button type="button" className="btn btn--xs" onClick={onEdit}>
                     Edit
                 </button>
@@ -1057,6 +1373,8 @@ function ProjectRow({
                 >
                     Delete
                 </button>
+                </>
+                )}
             </div>
         </li>
     );

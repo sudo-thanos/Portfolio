@@ -1554,6 +1554,19 @@
     .app-sub p {
         color: var(--color-muted);
     }
+    .app-note {
+        margin: 0 0 var(--space-sm);
+        font-size: var(--text-sm);
+        color: var(--color-muted);
+    }
+    .records + .app-note {
+        margin: var(--space-sm) 0 0;
+    }
+    /* A hidden project stays listed, faded, so it is easy to bring back. */
+    .record[data-hidden] .record__thumb,
+    .record[data-hidden] .record__main {
+        opacity: 0.55;
+    }
     .app-stack > * + * {
         margin-top: var(--space-lg);
     }

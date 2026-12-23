@@ -18,6 +18,7 @@ import {
     getSocialLinks,
     getWorkHistory,
 } from "@/lib/api";
+import { homepageProjects } from "@/lib/featured";
 import { stripImages } from "@/lib/screens";
 import { projectTypeOf, type Project } from "@/lib/types";
 
@@ -42,12 +43,9 @@ export default async function Home() {
     const timeline = [...workHistory].sort((a, b) => b.sort_order - a.sort_order);
     const resumeUrl = resume?.file_url ?? "/files/daniel_resume.pdf";
 
-    // Featured projects lead, then the dashboard's own order; only projects
-    // with a screenshot, since the bento is pictures.
-    const shown = [...projects]
-        .filter((project) => project.thumbnail_url)
-        .sort((a, b) => Number(b.featured) - Number(a.featured))
-        .slice(0, 6);
+    // Featured projects in their homepage order (the first fills the big
+    // tile), then the rest; see lib/featured.ts.
+    const shown = homepageProjects(projects);
     const clientCount = projects.filter(
         (project) => projectTypeOf(project) === "client",
     ).length;
